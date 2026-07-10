@@ -66,6 +66,8 @@ if ((menu == eMENU.MANAGE) && (managing > 0)) {
                     sgt++;
                 } else if (unit.role() == obj_ini.role[100][19]) {
                     vet_sgt++;
+                } else if (unit.role() == obj_ini.role[100][21]) {
+                    centr += 1;
                 } else if (unit.role() == "Codiciery") {
                     codi += 1;
                 } else if (unit.role() == "Lexicanum") {

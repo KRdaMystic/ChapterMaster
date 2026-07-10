@@ -267,6 +267,14 @@ _roles_data[$ eROLE.VETERANSERGEANT] = {
     mob: "",
     gear: "",
 };
+_roles_data[$ eROLE.CENTURION] = {
+    name: "Centurion",
+    w1: "Twin Linked Lascannon",
+    w2: "",
+    arm: "Centurion Warsuit",
+    mob: "Centurion Missile Launcher",
+    gear: "",
+};
 
 var _role_keys = struct_get_names(_roles_data);
 var _max_id = 0;
@@ -807,6 +815,7 @@ var _count = 16;
 bat_formation = array_create(_count, "");
 bat_formation_type = array_create(_count, 0);
 bat_deva_for = array_create(_count, 1);
+bat_centr_for = array_create(_count, 5);
 bat_assa_for = array_create(_count, 4);
 bat_tact_for = array_create(_count, 2);
 bat_vete_for = array_create(_count, 2);

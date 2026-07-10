@@ -123,6 +123,13 @@ function scr_update_unit_armour(new_armour, from_armoury = true, to_armoury = tr
             update_gear("");
             update_mobility_item("");
         }
+
+        if (new_arm_data.has_tag("centurion")) {
+            is_boarder = false;
+            update_role(obj_ini.role[100][eROLE.CENTURION]);
+            update_gear("");
+            update_mobility_item("");
+        }
     }
 
     update_health(portion * max_health());

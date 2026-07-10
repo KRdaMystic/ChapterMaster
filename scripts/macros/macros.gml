@@ -79,6 +79,7 @@ enum eROLE {
     LIBRARIAN = 17,
     SERGEANT = 18,
     VETERANSERGEANT = 19,
+    CENTURION = 21,
     LANDRAIDER = 50,
     RHINO = 51,
     PREDATOR = 52,

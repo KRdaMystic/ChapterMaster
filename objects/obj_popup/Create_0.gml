@@ -205,6 +205,15 @@ get_unit_promotion_options = function() {
                 }
             }
 
+            if (array_contains([2, 3, 4, 5], target_comp)) {
+                i += 1;
+                role_name[i] = obj_ini.role[100][21]; //centurions
+                role_exp[i] = company_promote_data[target_comp].exp;
+                if (obj_controller.command_set[2] == 0) {
+                    role_exp[i] = 50;
+                }
+            }
+
             if (array_contains([2, 3, 4, 5, 9], target_comp)) {
                 i += 1;
                 role_name[i] = obj_ini.role[100][9]; //devs
@@ -234,6 +243,7 @@ get_unit_promotion_options = function() {
                 role_name[i] = obj_ini.role[100][3]; //veterans
                 role_exp[i] = 100;
             }
+            
         } else {
             i += 1;
             role_name[i] = obj_ini.role[100][8]; //tacts

@@ -44,6 +44,7 @@ function setup_promotion_popup() {
                 var role_squad_equivilances = {}; //this is the only way to set variables as keys in gml
                 variable_struct_set(role_squad_equivilances, obj_ini.role[100][8], "tactical_squad");
                 variable_struct_set(role_squad_equivilances, obj_ini.role[100][9], "devastator_squad");
+                variable_struct_set(role_squad_equivilances, obj_ini.role[100][21], "centurion_squad");
                 variable_struct_set(role_squad_equivilances, obj_ini.role[100][10], "assault_squad");
                 variable_struct_set(role_squad_equivilances, obj_ini.role[100][12], "scout_squad");
                 variable_struct_set(role_squad_equivilances, obj_ini.role[100][3], "veteran_squad");

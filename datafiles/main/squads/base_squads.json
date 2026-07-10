@@ -398,6 +398,112 @@
       ]
     }
   },
+  "assault_centurion_squad": {
+    "Sergeant": {
+      "max": 1,
+      "min": 1,
+      "role": "Assault Centurion Sergeant",
+      "loadout": {
+        "required": {
+          "wep1": ["Siege Drill", 1],
+          "wep2": ["", 0]
+        },
+        "option": {
+          "wep2": [
+            [["Twin Linked Flamer", "Twin Linked Meltas"], 1]
+          ],
+          "mobi": [
+            [["Centurion Assault Launcher","Centurion Hurricane Bolter" ],1]
+          ]
+        }
+      }
+    },
+    "Centurion": {
+      "max": 4,
+      "min": 2,
+      "role": "Assault Centurion",
+      "loadout": {
+        "required": {
+          "wep1": ["Siege Drill", 4],
+          "wep2": ["", 0]
+        },
+        "option": {
+          "wep2": [
+            [["Twin Linked Flamer", "Twin Linked Meltas"], 4]
+          ],
+          "mobi": [
+            [["Centurion Assault Launcher","Centurion Hurricane Bolter" ],4]
+          ]
+        }
+      }
+    },
+    "type_data": {
+      "display_data": "Centurion Assault {squad_name}",
+      "formation_options": [
+        "terminator",
+        "veteran",
+        "assault",
+        "devastator",
+        "scout",
+        "tactical",
+        "centurion"
+      ],
+      "base" : "centurion"
+    }
+  },
+  "devastator_centurion_squad": {
+    "Sergeant": {
+      "max": 1,
+      "min": 1,
+      "role": "Devastator Centurion Sergeant",
+      "loadout": {
+        "required": {
+          "wep1": ["", 0],
+          "wep2": ["", 0]
+        },
+        "option": {
+          "wep1": [
+            [["Twin Linked Lascannon", "Twin Linked Heavy Bolter", "Grav-Cannon"], 1]
+          ],
+          "mobi": [
+            [["Centurion Missile Launcher","Centurion Hurricane Bolter" ],1]
+          ]
+        }
+      }
+    },
+    "Centurion": {
+      "max": 4,
+      "min": 2,
+      "role": "Devastator Centurion",
+      "loadout": {
+        "required": {
+          "wep1": ["", 0],
+          "wep2": ["", 0]
+        },
+        "option": {
+          "wep1": [
+            [["Twin Linked Lascannon", "Twin Linked Heavy Bolter"], 4]
+          ],
+          "mobi": [
+            [["Centurion Missile Launcher","Centurion Hurricane Bolter" ],4]
+          ]
+        }
+      }
+    },
+    "type_data": {
+      "display_data": "Centurion Devastator {squad_name}",
+      "formation_options": [
+        "terminator",
+        "veteran",
+        "assault",
+        "devastator",
+        "scout",
+        "tactical",
+        "centurion"
+      ],
+      "base" : "centurion"
+    }
+  },
   "bike_squad": {
       "Assault": {
           "max": 9,

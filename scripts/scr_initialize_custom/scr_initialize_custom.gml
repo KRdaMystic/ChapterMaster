@@ -1479,6 +1479,7 @@ function scr_initialize_custom() {
     load_default_gear(eROLE.CHAMPION, "Champion", "Power Sword", "Bolt Pistol", STR_ANY_POWER_ARMOUR, "", "Combat Shield");
     load_default_gear(eROLE.TACTICAL, "Tactical", "Bolter", "Combat Knife", STR_ANY_POWER_ARMOUR, "", "");
     load_default_gear(eROLE.DEVASTATOR, "Devastator", "", "Combat Knife", STR_ANY_POWER_ARMOUR, "", "");
+    load_default_gear(eROLE.CENTURION, "Centurion", "Twin Linked Lascannon", "", "Centurion Warsuit", "", "");
     load_default_gear(eROLE.ASSAULT, "Assault", "Chainsword", "Bolt Pistol", STR_ANY_POWER_ARMOUR, "Jump Pack", "");
     load_default_gear(eROLE.ANCIENT, "Ancient", "Company Standard", "Bolt Pistol", STR_ANY_POWER_ARMOUR, "", "");
     load_default_gear(eROLE.SCOUT, "Scout", "Bolter", "Combat Knife", "Scout Armour", "", "");
@@ -1530,6 +1531,10 @@ function scr_initialize_custom() {
             [
                 "devastator",
                 eROLE.DEVASTATOR
+            ],
+            [
+                "centurion",
+                eROLE.CENTURION
             ],
             [
                 "assault",
@@ -1625,6 +1630,7 @@ function scr_initialize_custom() {
         champion: role[defaults_slot][eROLE.CHAMPION],
         tactical: role[defaults_slot][eROLE.TACTICAL],
         devastator: role[defaults_slot][eROLE.DEVASTATOR],
+        centurion: role[defaults_slot][eROLE.CENTURION],
         assault: role[defaults_slot][eROLE.ASSAULT],
         ancient: role[defaults_slot][eROLE.ANCIENT],
         scout: role[defaults_slot][eROLE.SCOUT],
@@ -1749,7 +1755,7 @@ function scr_initialize_custom() {
     ];
     var _roles_player = obj_ini.role[100];
     var _default_player = obj_ini.role[101];
-    for (var i = 1; i < 20; i++) {
+    for (var i = 1; i < 21; i++) {
         if (_roles_player[i] == "") {
             continue;
         }
@@ -1763,7 +1769,7 @@ function scr_initialize_custom() {
         array_push(_swaps, _set);
     }
 
-    for (var i = 1; i < 20; i++) {
+    for (var i = 1; i < 21; i++) {
         var _set = {};
         var _key = $"wep1[{i}]";
         var _val = obj_ini.wep1[100][i];
