@@ -986,6 +986,7 @@ function scr_initialize_custom() {
     var veteran = 85;
     var assault = 20;
     var devastator = 20;
+    var centurion = 0;
     var siege = 0;
 
     var second = 100;
@@ -1022,15 +1023,19 @@ function scr_initialize_custom() {
         predator += 2;
     }
     if (scr_has_adv("Assault Doctrine")) {
-        assault += 10;
+        centurion += 10;
         devastator -= 10;
     }
     if (scr_has_adv("Devastator Doctrine")) {
         assault -= 10;
-        devastator += 10;
+        centurion += 10;
     }
     if (scr_has_adv("Siege Masters")) {
         siege = 1;
+        assault -= 10;
+        devastator -= 10;
+        centurion += 20;
+
     }
     if (scr_has_adv("Crafters")) {
         techmarines += 2;
