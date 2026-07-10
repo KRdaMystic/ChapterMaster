@@ -74,6 +74,44 @@
             "terminator"
         ]
     },
+    "Centurion Warsuit": {
+			"abbreviation": "Cntrn",
+			"armour_value": {
+				"artifact": 40,
+				"master_crafted": 35,
+				"standard": 30
+			},
+            "description": "A Centurion Warsuit is unexplained",
+			"ranged_mod": {
+				"artifact": 35,
+				"master_crafted": 15,
+				"standard": 10
+			},
+            "hp_mod": {
+            "artifact": 25,
+            "master_crafted": 15,
+            "standard": 10
+            },
+            "damage_resistance_mod": {
+            "artifact": 40,
+            "master_crafted": 25,
+            "standard": 20
+            },
+            "maintenance" : 0.3,
+			"melee_mod": {
+				"artifact": 15,
+				"master_crafted": 5,
+				"standard": 0
+			},
+			"melee_hands": 2,
+			"ranged_hands": 2,
+            "renegade_buy": false,
+			"req_exp": 50,
+			"tags": [
+                "centurion"
+            ],
+            "value": 300
+	},
     "Contemptor Dreadnought": {
         "abbreviation": "Cntmptr",
         "armour_value": {

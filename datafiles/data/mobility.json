@@ -18,6 +18,42 @@
         "value": 35,
         "requires_to_forge": ["combi_1"]
     },
+    "Centurion Hurricane Bolter": {
+        "abbreviation": "HurrBlt",
+        "description": "The Hurricane Bolter is a powerful hex-linked bolter designed to unleashes a devastating torrent of explosive shells. This variant is designed for mounting on Centurion warsuits. ",
+        "renegade_buy": false,
+        "second_profiles": [
+            "Hurricane Bolter"
+        ],
+        "tags": [
+            "centurion"
+        ],
+        "value": 80
+    },
+    "Centurion Missile Launcher": {
+        "abbreviation": "MssLnch",
+        "description": "The Missile Launcher is an explosive weapon that fires guided missiles. This chest-mounted system provides offers significant firepower to Centurion warsuits.",
+        "renegade_buy": false,
+        "second_profiles": [
+            "Missile Launcher"
+        ],
+        "tags": [
+            "centurion"
+        ],
+        "value": 80
+    },
+    "Centurion Assault Launcher": {
+        "abbreviation": "AssLnch",
+        "description": "The Assault Launcher is a close range weapon that unleashes an explosive fusillade. Traditionally mounted on Land Raiders and Ironclad Dreadnoughts this variant is adapted for use with Centurion warsuits.",
+        "renegade_buy": false,
+        "second_profiles": [
+            "Assault Launcher"
+        ],
+        "tags": [
+            "centurion"
+        ],
+        "value": 80
+    },
     "Conversion Beamer Pack": {
         "abbreviation": "CnvBmr",
         "buyable": false,

@@ -54,8 +54,12 @@
             "standard": 10
         },
         "description": "These launchers enable a vehicle to clear an area for its loaded troops, or prevent boarding by an enemy at close range.",
+        "second_profiles": [
+            "Assault launcher"
+        ],
         "tags": [
-            "vehicle"
+            "vehicle",
+            "dreadnought"
         ]
     },
     "Heavy Armour": {
