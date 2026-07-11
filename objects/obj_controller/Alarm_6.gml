@@ -2,7 +2,7 @@
 if ((menu == eMENU.MANAGE) && (managing > 0)) {
     // TODO look to serialize the vars in here and in the rest of the code with a data structure.
     // marine types
-    var cap = 0, apo = 0, chap = 0, bear = 0, tct = 0, assa = 0, dev = 0, sco = 0, hon = 0, ve = 0, ter = 0, oth = 0, drea = 0, vdrea = 0, codi = 0, lexi = 0, lib = 0, tech = 0, sgt = 0, vet_sgt = 0, champ = 0;
+    var cap = 0, apo = 0, chap = 0, bear = 0, tct = 0, assa = 0, dev = 0, sco = 0, hon = 0, ve = 0, ter = 0, oth = 0, drea = 0, vdrea = 0, codi = 0, lexi = 0, lib = 0, tech = 0, sgt = 0, vet_sgt = 0, centr = 0, champ = 0;
     // vehicle types
     var rhi = 0, pre = 0, lrad = 0, lspi = 0, whi = 0, unit;
     // non chapter units
@@ -234,6 +234,13 @@ if ((menu == eMENU.MANAGE) && (managing > 0)) {
         }
         selecting_dudes += ", ";
     }
+    if (centr > 0) {
+        selecting_dudes += string(centr) + " " + string(obj_ini.role[100][21]);
+        if (centr > 1) {
+            selecting_dudes += "s";
+        }
+        selecting_dudes += ", ";
+    }
     // Vehicle text
     if (lrad > 0) {
         selecting_dudes += string(lrad) + " Land Raider";
@@ -287,7 +294,7 @@ if ((menu == eMENU.MANAGE) && (managing > 0)) {
     if ((drea + vdrea) > 0) {
         sel_promoting = -1;
     }
-    if (((cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + lib + codi + lexi + tech) >= 1) && (sel_promoting != -1)) {
+    if (((cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + lib + codi + lexi + tech + centr) >= 1) && (sel_promoting != -1)) {
         sel_promoting = 1;
     }
     if ((manz > 0) && (vanz > 0)) {
@@ -297,31 +304,31 @@ if ((menu == eMENU.MANAGE) && (managing > 0)) {
         sel_promoting = -1;
     }
 
-    if ((lib > 0) && ((lexi + codi + cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech) > 0)) {
+    if ((lib > 0) && ((lexi + codi + cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech + centr) > 0)) {
         sel_promoting = -1;
     }
     if (lib > 1) {
         sel_promoting = -1;
     }
-    if ((codi > 0) && ((lexi + lib + cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech) > 0)) {
+    if ((codi > 0) && ((lexi + lib + cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech + centr) > 0)) {
         sel_promoting = -1;
     }
     if (codi > 1) {
         sel_promoting = -1;
     }
-    if ((lexi > 0) && ((codi + lib + cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech) > 0)) {
+    if ((lexi > 0) && ((codi + lib + cap + apo + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech + centr) > 0)) {
         sel_promoting = -1;
     }
     if (lexi > 1) {
         sel_promoting = -1;
     }
-    if ((apo > 0) && ((lib + lexi + codi + cap + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech) > 0)) {
+    if ((apo > 0) && ((lib + lexi + codi + cap + chap + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech + centr) > 0)) {
         sel_promoting = -1;
     }
     if (apo > 1) {
         sel_promoting = -1;
     }
-    if ((chap > 0) && ((lib + lexi + codi + cap + apo + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech) > 0)) {
+    if ((chap > 0) && ((lib + lexi + codi + cap + apo + bear + tct + assa + dev + sco + hon + ve + ter + oth + drea + vdrea + tech + centr) > 0)) {
         sel_promoting = -1;
     }
     if (chap > 1) {

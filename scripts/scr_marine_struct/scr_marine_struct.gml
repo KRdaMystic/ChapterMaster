@@ -574,7 +574,7 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
         var sz = 1;
         if (string_count("Dread", arm) > 0) {
             sz += 5;
-        } else if (array_contains(global.list_terminator_armour, arm)) {
+        } else if (array_contains(global.list_terminator_armour, arm) or string_count("Centurion", arm)) {
             sz += 1;
         }
         if (unit_role == obj_ini.role[100][eROLE.CHAPTERMASTER]) {
@@ -2179,6 +2179,16 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
         var _arm_data = get_armour_data();
         if (is_struct(_arm_data)) {
             if (_arm_data.has_tag("dreadnought")) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    static is_centurion = function() {
+        var _arm_data = get_armour_data();
+        if (is_struct(_arm_data)) {
+            if (_arm_data.has_tag("centurion")) {
                 return true;
             }
         }

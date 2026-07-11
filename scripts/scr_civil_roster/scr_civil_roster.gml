@@ -26,6 +26,7 @@ function scr_civil_roster(_unit_location, _target_location, _is_planet) {
     // Formation here
 
     obj_controller.bat_devastator_column = obj_controller.bat_deva_for[new_combat.formation_set];
+    obj_controller.bat_centurion_column = obj_controller.bat_centr_for[new_combat.formation_set];
     obj_controller.bat_assault_column = obj_controller.bat_assa_for[new_combat.formation_set];
     obj_controller.bat_tactical_column = obj_controller.bat_tact_for[new_combat.formation_set];
     obj_controller.bat_veteran_column = obj_controller.bat_vete_for[new_combat.formation_set];

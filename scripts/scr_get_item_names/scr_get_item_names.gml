@@ -178,6 +178,60 @@ function push_dreadnought_melee_weapons_item_names(_item_names) {
     _item_names[@ index++] = "Dreadnought Lightning Claw"; // 3
 }
 
+/// @description This function appends the list of centurion ranged weapons to the given list.
+/// @param {array} _item_names - The list to append to.
+/// @returns {void}
+function push_centurion_ranged_weapons_item_names(_item_names) {
+    var item_count = 5;
+    var initial_size = array_length(_item_names);
+    array_resize(_item_names, initial_size + item_count);
+
+    var index = initial_size;
+    _item_names[@ index++] = "Twin Linked Meltas";
+    _item_names[@ index++] = "Twin Linked Flamers";
+    _item_names[@ index++] = "Twin Linked Heavy Bolter";
+    _item_names[@ index++] = "Twin Linked Lascannon"; 
+    _item_names[@ index++] = "Grav-Cannon"; // 5
+}
+
+/// @description This function appends the list of centurion melee weapons to the given list.
+/// @param {array} _item_names - The list to append to.
+/// @returns {void}
+function push_centurion_melee_weapons_item_names(_item_names) {
+    var item_count = 1;
+    var initial_size = array_length(_item_names);
+    array_resize(_item_names, initial_size + item_count);
+
+    var index = initial_size;
+    _item_names[@ index++] = "Siege Drill";
+}
+
+/// @description This function appends the list of centurion gear items to the given list.
+/// @param {array} _item_names - The list to append to.
+/// @returns {void}
+function push_centurion_gear_item_names(_item_names) {
+    var item_count = 1;
+    var initial_size = array_length(_item_names);
+    array_resize(_item_names, initial_size + item_count);
+
+    var index = initial_size;
+    _item_names[@ index++] = "Iron Halo";
+}
+
+/// @description This function appends the list of centurion mobility items to the given list.
+/// @param {array} _item_names - The list to append to.
+/// @returns {void}
+function push_centurion_mobility_item_names(_item_names) {
+    var item_count = 3;
+    var initial_size = array_length(_item_names);
+    array_resize(_item_names, initial_size + item_count);
+
+    var index = initial_size;
+    _item_names[@ index++] = "Centurion Assault Launcher";
+    _item_names[@ index++] = "Centurion Missile Launcher";
+    _item_names[@ index++] = "Centurion Hurricane Bolter";
+}
+
 /// @description This function appends the list of land raider front weapons to the given list.
 /// @param {array} _item_names - The list to append to.
 /// @returns {void}
@@ -554,6 +608,19 @@ function get_slot_name(_role, _slot) {
                 default:
                     return "Unknown";
             }
+        case eROLE.CENTURION:
+            switch (_slot) {
+                case 0:
+                    return "First Weapon";
+                case 1:
+                    return "Second Weapon";
+                case 3:
+                    return "Gear";
+                case 4:
+                    return "Accessory";
+                default:
+                    return "Unknown";
+            }
         case eROLE.DREADNOUGHT:
             switch (_slot) {
                 case 0:
@@ -702,7 +769,7 @@ function scr_get_item_names(_item_names, _role, _slot, _engagement, _include_com
                                 true, // melee
                                 _master_crafted_only,
                                 undefined, // no required tags
-                                ["vehicle"], // exclude vehicle weapons
+                                ["vehicle", "centurion"], // exclude vehicle and centurion weapons
                                 _with_none_if_not_skip,
                                 true // with_any
                             );
@@ -721,7 +788,7 @@ function scr_get_item_names(_item_names, _role, _slot, _engagement, _include_com
                                 undefined, // no range filter
                                 _master_crafted_only,
                                 undefined, // no required tags
-                                ["vehicle"], // exclude vehicle weapons
+                                ["vehicle", "centurion"], // exclude vehicle and centurion weapons
                                 _with_none_if_not_skip,
                                 true // with_any
                             );
@@ -743,7 +810,7 @@ function scr_get_item_names(_item_names, _role, _slot, _engagement, _include_com
                             undefined, // no range filter
                             false, // not master crafted
                             undefined, // no required tags
-                            ["vehicle"], // exclude vehicle armour
+                            ["vehicle", "centurion"], // exclude vehicle and centurion armour
                             _with_none_if_not_skip,
                             true // with_any
                         );
@@ -760,7 +827,7 @@ function scr_get_item_names(_item_names, _role, _slot, _engagement, _include_com
                             undefined, // no range filter
                             false, // not master crafted
                             undefined, // no required tags
-                            ["vehicle", "no_equip"], // exclude vehicle gear + unequippable items
+                            ["vehicle", "centurion", "no_equip"], // exclude vehicle, centurion, and unequippable gear
                             _with_none_if_not_skip,
                             true // with_any
                         );
@@ -777,7 +844,7 @@ function scr_get_item_names(_item_names, _role, _slot, _engagement, _include_com
                             undefined, // no range filter
                             false, // not master crafted
                             undefined, // no required tags
-                            ["vehicle"], // exclude vehicle mobility
+                            ["vehicle", "centurion"], // exclude vehicle and centurion mobility
                             _with_none_if_not_skip,
                             true // with_any
                         );
@@ -788,6 +855,78 @@ function scr_get_item_names(_item_names, _role, _slot, _engagement, _include_com
                     break;
                 default:
                     ERROR_HANDLER.assert_popup($"Invalid slot for infantry: {_slot}");
+                    return;
+            }
+            break;
+        case eROLE.CENTURION:
+            switch (_slot) {
+                case eEQUIPMENT_SLOT.WEAPON_ONE:
+                case eEQUIPMENT_SLOT.WEAPON_TWO:
+                    if (_engagement == eENGAGEMENT.RANGED) {
+                        if (_show_available_only) {
+                            get_filtered_equipment_item_names(
+                                _item_names,
+                                "weapon",
+                                false, // ranged
+                                _master_crafted_only,
+                                ["centurion"], // required tags
+                                undefined, // no excluded tags
+                                _with_none_if_not_skip,
+                                true // with_any
+                            );
+                        } else {
+                            get_none_or_any_item_names(_item_names, _with_none_if_not_skip, false);
+                            push_centurion_ranged_weapons_item_names(_item_names);
+                        }
+                    } else if (_engagement == eENGAGEMENT.MELEE) {
+                        if (_show_available_only) {
+                            get_filtered_equipment_item_names(
+                                _item_names,
+                                "weapon",
+                                true, // melee
+                                _master_crafted_only,
+                                ["centurion"], // required tags
+                                undefined, // no excluded tags
+                                _with_none_if_not_skip,
+                                true // with_any
+                            );
+                        } else {
+                            get_none_or_any_item_names(_item_names, _with_none_if_not_skip, false);
+                            push_centurion_melee_weapons_item_names(_item_names);
+                        }
+                    } else if (_engagement == eENGAGEMENT.ANY) {
+                        if (_show_available_only) {
+                            get_filtered_equipment_item_names(
+                                _item_names,
+                                "weapon",
+                                undefined, // no range filter
+                                _master_crafted_only,
+                                ["centurion"], // required tags
+                                undefined, // no excluded tags
+                                _with_none_if_not_skip,
+                                true // with_any
+                            );
+                        } else {
+                            get_none_or_any_item_names(_item_names, _with_none_if_not_skip, false);
+                            push_centurion_ranged_weapons_item_names(_item_names);
+                            push_centurion_melee_weapons_item_names(_item_names);
+                        }
+                    } else {
+                        ERROR_HANDLER.assert_popup($"Invalid engagement enumerator for centurion: {_engagement}");
+                        return;
+                    }
+                    break;
+                case eEQUIPMENT_SLOT.MOBILITY:
+                    push_centurion_mobility_item_names(_item_names, false, true);
+                    break;
+                case eEQUIPMENT_SLOT.GEAR:
+                    push_centurion_gear_item_names(_item_names, false, true);
+                    break;
+                case eEQUIPMENT_SLOT.ARMOUR:
+                    // Centurion doesn't have these slots, but empty lists are shown in the UI
+                    break;
+                default:
+                    ERROR_HANDLER.assert_popup($"Invalid slot for centurion: {_slot}");
                     return;
             }
             break;

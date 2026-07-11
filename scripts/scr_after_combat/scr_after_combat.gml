@@ -40,6 +40,7 @@ function add_marines_to_recovery() {
                     case _roles[eROLE.TACTICAL]:
                     case _roles[eROLE.ASSAULT]:
                     case _roles[eROLE.DEVASTATOR]:
+					case _roles[eROLE.CENTURION]:
                         _role_priority_bonus = 20;
                         break;
                     case _roles[eROLE.SCOUT]:

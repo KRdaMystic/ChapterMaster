@@ -1023,7 +1023,7 @@ function scr_initialize_custom() {
         predator += 2;
     }
     if (scr_has_adv("Assault Doctrine")) {
-        centurion += 10;
+        assault += 10;
         devastator -= 10;
     }
     if (scr_has_adv("Devastator Doctrine")) {
@@ -1650,25 +1650,25 @@ function scr_initialize_custom() {
     #endregion
 
     #region Squad Loadouts
-    switch (obj_creation.squad_distribution) {
-        case 1: // equal specialists only
-            obj_ini.chapter_squad_arrangement = json_to_gamemaker(
-                working_directory + $"main/squads/equal_specialists.json", json_parse);
-            break;
-        case 2: // equal scouts only
-            obj_ini.chapter_squad_arrangement = json_to_gamemaker(
-                working_directory + $"main/squads/equal_scouts.json", json_parse);
-            break;
-        case 3: // equal specialists and equal scouts
-            obj_ini.chapter_squad_arrangement = json_to_gamemaker(
-                working_directory + $"main/squads/equal_spescout.json", json_parse);
-            break;
-        default: // 0 = standard
-            obj_ini.chapter_squad_arrangement = json_to_gamemaker(
-                working_directory + $"main/squads/company_squad_builds.json", json_parse);
-            break;
-    }
-
+        switch (obj_creation.squad_distribution) {
+            case 1: // equal specialists only
+                obj_ini.chapter_squad_arrangement = json_to_gamemaker(
+                    working_directory + $"main/squads/equal_specialists.json", json_parse);
+                break;
+            case 2: // equal scouts only
+                obj_ini.chapter_squad_arrangement = json_to_gamemaker(
+                    working_directory + $"main/squads/equal_scouts.json", json_parse);
+                break;
+            case 3: // equal specialists and equal scouts
+                obj_ini.chapter_squad_arrangement = json_to_gamemaker(
+                    working_directory + $"main/squads/equal_spescout.json", json_parse);
+                break;
+            default: // 0 = standard
+                obj_ini.chapter_squad_arrangement = json_to_gamemaker(
+                    working_directory + $"main/squads/company_squad_builds.json", json_parse);
+                break;
+        }
+    
     var _squad_name = "Squad";
     if (obj_creation.custom != eCHAPTER_TYPE.PREMADE) {
         if (obj_ini.progenitor == ePROGENITOR.SPACE_WOLVES) {
@@ -2525,6 +2525,10 @@ function scr_initialize_custom() {
                     if (wep1[defaults_slot][eROLE.DEVASTATOR] == "Heavy Ranged") {
                         _wep1 = choose("Multi-Melta", "Lascannon", "Missile Launcher", "Heavy Bolter");
                     }
+                    break;
+                case "centurions":
+                    _rolename = roles.centurion;
+                    _erole = eROLE.CENTURION;
                     break;
                 case "scouts":
                     _unit_type = "scout";
