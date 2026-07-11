@@ -19,9 +19,14 @@ function set_up_equip_popup() {
             if (vih == 0) {
                 if (man[f] == "man" && is_struct(display_unit[f])) {
                     _unit = display_unit[f];
-                    vih = _unit.is_dreadnought() ? 6 : 1;
-                    if (vih == 6) {
+                    if (_unit.is_dreadnought()) {
+                        vih = eROLE.DREADNOUGHT;
                         _unchangeable_armour = true;
+                    } else if (_unit.is_centurion()) {
+                        vih = eROLE.CENTURION;
+                        _unchangeable_armour = true;
+                    } else {
+                        vih = 1;
                     }
                 } else if (man[f] == "vehicle") {
                     if (ma_role[f] == "Land Raider") {
@@ -38,17 +43,21 @@ function set_up_equip_popup() {
                     prev_role = ma_role[f];
                 }
             } else {
-                if (vih == 1 || vih == 6) {
+                if (vih == 1 || vih == eROLE.DREADNOUGHT || vih == eROLE.CENTURION) {
                     if (man[f] == "vehicle") {
                         allow = false;
                         break;
                     } else if (man[f] == "man" && is_struct(display_unit[f])) {
                         _unit = display_unit[f];
                         var _is_dread = _unit.is_dreadnought();
-                        if (_is_dread && vih == 1) {
+                        var _is_cent = _unit.is_centurion();
+                        if (_is_dread && vih != eROLE.DREADNOUGHT) {
                             allow = false;
                             break;
-                        } else if (!_is_dread && vih == 6) {
+                        } else if (_is_cent && vih != eROLE.CENTURION) {
+                            allow = false;
+                            break;
+                        } else if (!_is_dread && !_is_cent && vih != 1) {
                             allow = false;
                             break;
                         }
@@ -180,7 +189,11 @@ function set_up_equip_popup() {
                 armour_select = new UnitButtonObject({x1: 1300, y1: 255, label: "", font: fnt_40k_12});
                 if (_unchangeable_armour) {
                     armour_select.inactive_col = CM_RED_COLOR;
-                    armour_select.tooltip = "One or more Marine has Dreadnought armour and cannot be changed";
+                    if (vih == eROLE.CENTURION) {
+                        armour_select.tooltip = "One or more Marines has a Centurion Warsuit equipped and cannot be changed";
+                    } else {
+                        armour_select.tooltip = "One or more Marines is a Dreadnought and cannot be changed";
+                    }
                     armour_select.active = false;
                 }
                 gear_select = new UnitButtonObject({x1: 1300, y1: 275, label: "", font: fnt_40k_12});
@@ -252,12 +265,14 @@ function draw_popup_equip() {
         comp = "HQ";
     }
 
-    if (vehicle_equipment < 6) {
-        draw_text(1292, 175, $"{comp} Company, {units} Marines");
-    } else if (vehicle_equipment == 6) {
+    if (vehicle_equipment == eROLE.DREADNOUGHT) {
         draw_text(1292, 175, $"{comp} Company, {units} Dreadnoughts");
-    } else {
+    } else if (vehicle_equipment == eROLE.CENTURION) {
+        draw_text(1292, 175, $"{comp} Company, {units} Centurions");
+    } else if (vehicle_equipment >= 50) {
         draw_text(1292, 175, $"{comp} Company, {units} Vehicles");
+    } else {
+        draw_text(1292, 175, $"{comp} Company, {units} Marines");
     }
 
     draw_set_halign(fa_left);
