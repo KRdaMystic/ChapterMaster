@@ -222,6 +222,11 @@ function UnitSquad(squad_type = undefined, company = 0) constructor {
     squad_fulfilment = {};
     base_company = company;
     life_members = 0;
+    // Constructor defaults also apply to saves made before cohesion existed.
+    cohesion = 50;
+    cohesion_note = "";
+    cohesion_roster = [];
+    cohesion_leader = "";
     nickname = "";
     assignment = "none";
     class = [];
@@ -1105,3 +1110,107 @@ function set_member_loc(loc_data) {
 //finds all the squads linked to a given company
 //TODO coalece lots of these functions to make make a company object
 //maybe then we can have more than 10 companies 
+
+// Squad cohesion affects small assignments only.
+function squad_cohesion_tier(_score) {
+    if (_score >= 95) return 5;
+    if (_score >= 80) return 4;
+    if (_score >= 60) return 3;
+    if (_score >= 40) return 2;
+    if (_score >= 20) return 1;
+    return 0;
+}
+
+function squad_cohesion_bonus(_sq) {
+    var _mods = [-10, -5, 0, 4, 7, 10];
+    return _mods[squad_cohesion_tier(_sq.cohesion)];
+}
+
+function squad_cohesion_status(_sq) {
+    var _labels = ["Fractured", "Strained", "Functional", "Bonded", "Brotherhood", "Unbreakable"];
+    var _mod = squad_cohesion_bonus(_sq);
+    return string(_sq.cohesion) + "/100, " + _labels[squad_cohesion_tier(_sq.cohesion)]
+        + " (assignment roll " + (_mod > 0 ? "+" : "") + string(_mod) + ")";
+}
+
+function squad_cohesion_change(_sq, _delta, _note) {
+    _sq.cohesion = clamp(_sq.cohesion + _delta, 0, 100);
+    _sq.cohesion_note = _note;
+}
+
+// The hunt accepts at most three Marines, so only one squad can field a pair.
+function hunt_squadmates(_party) {
+    for (var i = 0; i < array_length(_party); i++) {
+        var _id = _party[i].squad;
+        if (_id == "none") continue;
+        for (var j = i + 1; j < array_length(_party); j++) {
+            if (_party[j].squad == _id && _party[j].uid != _party[i].uid) {
+                return fetch_squad(_id);
+            }
+        }
+    }
+    return undefined;
+}
+
+function squad_cohesion_turn() {
+    var _ids = get_squad_ids();
+    for (var i = 0; i < array_length(_ids); i++) {
+        var _sq = fetch_squad(_ids[i]);
+        if (is_struct(_sq)) squad_cohesion_downtime(_sq);
+    }
+}
+
+function squad_cohesion_downtime(_sq) {
+    var _members = _sq.get_members();
+    var _roster = [];
+    var _idle = [];
+    var _newcomers = 0;
+    for (var i = 0; i < array_length(_members); i++) {
+        var _marine = _members[i];
+        if (_marine.squad != _sq.uid) continue;
+        array_push(_roster, _marine.uid);
+        if (!array_contains(_sq.cohesion_roster, _marine.uid)) _newcomers++;
+        if (_marine.job == "none" && _marine.hp() > 0) array_push(_idle, _marine);
+    }
+
+    var _leader = _sq.determine_leader();
+    var _lost = _sq.cohesion_leader != "" && !array_contains(_roster, _sq.cohesion_leader);
+    var _established = array_length(_sq.cohesion_roster) > 0;
+    _sq.cohesion_roster = _roster;
+    _sq.cohesion_leader = is_struct(_leader) ? _leader.uid : "";
+    if (_established && _newcomers == array_length(_roster)) {
+        _sq.cohesion = 50;
+        _sq.cohesion_note = "";
+        return;
+    }
+    if (_lost || (_established && _newcomers > 0)) {
+        var _cost = (_lost ? 8 : 0) + _newcomers * (_sq.cohesion >= 95 ? 3 : 2);
+        squad_cohesion_change(_sq, -_cost, _lost ? "The squad misses its former leader." : "New arrivals are learning the squad's routines.");
+        return;
+    }
+
+    if (array_length(_idle) < 2 || irandom(3) != 0) return;
+    var _first = array_random_element(_idle);
+    var _loc = _first.marine_location();
+    var _partners = [];
+    for (var j = 0; j < array_length(_idle); j++) {
+        var _other = _idle[j];
+        if (_other.uid == _first.uid) continue;
+        var _where = _other.marine_location();
+        if (_loc[0] == _where[0] && _loc[1] == _where[1] && _loc[2] == _where[2]) {
+            array_push(_partners, _other);
+        }
+    }
+    if (!array_length(_partners)) return;
+    var _pair = _first.name_role() + " and " + array_random_element(_partners).name_role();
+    var _roll = irandom(99);
+    if (_roll < (_sq.cohesion < 40 ? 20 : 8)) {
+        squad_cohesion_change(_sq, -3, _pair + " quarrelled over sentry duties.");
+    } else if (_sq.cohesion >= 80 && _roll < 55) {
+        squad_cohesion_change(_sq, 1, _pair + " held a vigil for fallen brothers.");
+    } else if (_sq.cohesion < 40) {
+        squad_cohesion_change(_sq, 2, _pair + " settled their differences in the practice cages.");
+    } else {
+        squad_cohesion_change(_sq, 1, _pair + " practised covering each other's advance.");
+    }
+}

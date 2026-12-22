@@ -360,6 +360,15 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
         var _deaths = 0;
         var _successful_hunters = [];
         var _largest_pass = 0;
+        // Snapshot before kill() can remove hunters from the roster.
+        var _team = hunt_squadmates(_hunters);
+        var _bonus = 0;
+        var _team_success = false;
+        var _team_losses = 0;
+        if (is_struct(_team)) {
+            _bonus = squad_cohesion_bonus(_team);
+            _unit_report_string += "Squadmates hunted together. Cohesion " + squad_cohesion_status(_team) + ".\n";
+        }
 
         if (!array_length(_hunters)) {
             return;
@@ -367,7 +376,12 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
 
         for (var i = 0; i < array_length(_hunters); i++) {
             var _unit = _hunters[i];
-            var _unit_pass = _tester.standard_test(_unit, "weapon_skill", 10, ["beast"]);
+            var _paired = is_struct(_team) && _unit.squad == _team.uid;
+            var _support = _paired ? _bonus : 0;
+            var _unit_pass = _tester.standard_test(_unit, "weapon_skill", 10 + _support, ["beast"]);
+            if (_paired && _unit_pass[0]) {
+                _team_success = true;
+            }
             if (_unit_pass[0]) {
                 _success = true;
                 _largest_pass = max(_largest_pass, _unit_pass[1]);
@@ -378,6 +392,9 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
                 if (!_tough_check[0]) {
                     if (_tough_check[1] < -10) {
                         _unit_report_string += $"{_unit.name_role()} Was mauled to death\n";
+                        if (_paired) {
+                            _team_losses++;
+                        }
                         _unit.kill(true, false);
                         _deaths++;
                     } else {
@@ -398,6 +415,16 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
             mission: self,
         };
 
+        if (is_struct(_team)) {
+            var _result = _team_success ? 2 : -2;
+            var _note = _team_success ? "The hunters brought down their quarry together." : "The hunters lost contact in the pursuit.";
+            if (_team_losses > 0) {
+                _result = -4 * _team_losses;
+                _note = "The squad mourns its fallen hunters.";
+            }
+            squad_cohesion_change(_team, _result, _note);
+            _unit_report_string += _note + " Cohesion now " + string(_team.cohesion) + ".\n";
+        }
         var _navy_fleets = get_imperial_navy_fleets();
         if (array_length(_successful_hunters) && _largest_pass > 25 && array_length(_navy_fleets)) {
             data.trophy_owner = array_random_element(_successful_hunters);
@@ -1351,7 +1378,18 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
         if (!is_struct(_leader)) {
             return;
         }
+        var _teamwork = array_length(_squad_units) >= 2;
+        if (_teamwork) {
+            _mod += squad_cohesion_bonus(_squad);
+        }
         var _wis_test = _tester.standard_test(_leader, "wisdom", _mod, ["ambush"]);
+        if (_teamwork) {
+            var _before = squad_cohesion_status(_squad);
+            squad_cohesion_change(_squad, _wis_test[0] ? 2 : -2,
+                _wis_test[0] ? "The scouts coordinated the ambush." : "Conflicting signals spoiled the ambush.");
+            scr_event_log("", "Raider ambush at " + p_data.name() + ". " + _squad.cohesion_note
+                + " Cohesion " + _before + " to " + string(_squad.cohesion) + ".", system.name);
+        }
 
         if (!_wis_test[0]) {
             scr_toggle_manage();
