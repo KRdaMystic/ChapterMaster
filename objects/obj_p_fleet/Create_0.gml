@@ -39,6 +39,22 @@ frigate_health = 100;
 escort_health = 100;
 
 complex_route = [];
+// Plain values survive fleet serialization without saving instance references.
+command_uid = "";
+command_title = "";
+command_patrol = false;
+command_start = "";
+command_end = "";
+command_backup = false;
+voyage_turns = 0;
+voyage_actions = 0;
+voyage_master = "";
+voyage_training = 0;
+voyage_xp = 0;
+voyage_strength = 0;
+voyage_squads = [];
+voyage_scores = [];
+voyage_notes = [];
 just_left = false;
 beyond_engagement = false;
 

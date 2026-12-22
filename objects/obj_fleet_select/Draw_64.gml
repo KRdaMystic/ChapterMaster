@@ -20,7 +20,17 @@ try {
         var center_draw = xx + (selection_window.width / 2);
         var width = selection_window.width;
         draw_set_halign(fa_center);
-        draw_text(center_draw, yy + 50, $"{global.chapter_name} Fleet");
+        if (owner == eFACTION.PLAYER && instance_exists(target) && !fleet_minimized && screen_expansion == 20) {
+            var _label = command_open ? "Back to ships" : "Fleet Command";
+            draw_set_halign(fa_left);
+            if (point_and_click(draw_unit_buttons([center_draw - string_width(_label) / 2 - 6, yy + 40], _label, [1, 1], c_blue))) {
+                command_open = !command_open;
+                command_choice = 0;
+                if (command_open) command_candidates = fleet_captains(target);
+            }
+        } else {
+            draw_text(center_draw, yy + 50, $"{global.chapter_name} Fleet");
+        }
         draw_set_halign(fa_left);
 
         draw_set_color(c_gray);

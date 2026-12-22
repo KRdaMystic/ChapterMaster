@@ -48,7 +48,7 @@ if (!instance_exists(obj_drop_select) && !instance_exists(obj_bomb_select)) {
         }
     }
 
-    if (owner == eFACTION.PLAYER && player_fleet.action == "") {
+    if (!command_open && owner == eFACTION.PLAYER && player_fleet.action == "") {
         var xx = camera_get_view_x(view_camera[0]);
         var yy = camera_get_view_y(view_camera[0]);
 
@@ -147,6 +147,10 @@ if (!instance_exists(obj_drop_select) && !instance_exists(obj_bomb_select)) {
                             var final_course = star_travel.final_array_path();
                             if (keyboard_check(vk_shift)) {
                                 final_course = [sys.name];
+                            }
+                            if (move_fleet.command_patrol) {
+                                move_fleet.command_start = mine.name;
+                                move_fleet.command_end = sys.name;
                             }
                             with (move_fleet) {
                                 set_new_player_fleet_course(final_course);

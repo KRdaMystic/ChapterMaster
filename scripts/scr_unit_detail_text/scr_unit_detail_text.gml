@@ -46,6 +46,15 @@ function scr_unit_detail_text() {
         chapter_role += $"{unit_name}, {unit_role}.";
     }
     unit_data_string += chapter_role;
+    if (is_astartes && struct_exists(self, "downtime_history") && array_length(downtime_history) > 0) {
+        unit_data_string += "\nRecent downtime";
+        if (downtime_training < 80) {
+            unit_data_string += " (training " + string(downtime_training mod 8) + "/8 toward 1 XP)";
+        }
+        for (var _entry = array_length(downtime_history) - 1; _entry >= 0; _entry--) {
+            unit_data_string += "\n" + downtime_history[_entry];
+        }
+    }
 
     // Age and ascension date
     unit_data_string += "\n";

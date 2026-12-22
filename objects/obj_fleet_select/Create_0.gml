@@ -8,6 +8,10 @@ selection_window = new DataSlate();
 selection_window.currently_entered = false;
 currently_entered = false;
 fleet_minimized = false;
+command_open = false;
+command_choice = 0;
+voyage_page = 0;
+command_candidates = [];
 fleet_all = true;
 screen_expansion = 20;
 star_travel = [];
@@ -46,6 +50,11 @@ selection_window.inside_method = function() {
     var capitals = capital;
 
     var current_fleet = instance_nearest(x, y, obj_p_fleet);
+    if (command_open && !fleet_minimized && instance_exists(target)) {
+        selection_window.currently_entered = scr_hit([xx, yy, xx + width, yy + height], true);
+        fleet_command_panel(target, xx, yy, width);
+        return;
+    }
 
     if (escorts > 0) {
         ty++;

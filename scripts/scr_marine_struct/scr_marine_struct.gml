@@ -91,6 +91,10 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
     squad = "none";
     base_group = "none";
     job = "none";
+    downtime_history = [];
+    last_voyage_pages = [];
+    downtime_turn = -1;
+    downtime_training = 0;
     manage_tags = [];
     spawn_data = other_spawn_data;
 

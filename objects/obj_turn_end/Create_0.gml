@@ -59,4 +59,17 @@ handle_discovered_governor_assasinations();
 alerts = 0;
 fast = 0; // Playback cursor: alerts unlock (fade in + typewriter) once fast >= their position
 show = -1;
+// Capture the starting roster before any shared training changes cohesion.
+report_fleet = noone;
+report_ships = [];
+with (obj_p_fleet) {
+    var _master = voyage_master_aboard(id);
+    if (is_struct(_master) && (action == "move" || (action == "" && command_patrol && command_end != ""))) {
+        other.report_fleet = id;
+        other.report_ships = full_ship_array();
+        voyage_prepare(id, _master);
+    } else if (voyage_turns > 0 || voyage_master != "") {
+        voyage_reset(id);
+    }
+}
 squad_cohesion_turn();

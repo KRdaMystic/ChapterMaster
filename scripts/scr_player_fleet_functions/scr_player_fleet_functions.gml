@@ -52,6 +52,7 @@ function create_player_fleet(_x, _y, _ships = []) {
 }
 
 function split_selected_into_new_fleet(start_fleet) {
+    fleet_revoke(start_fleet, "Fleet divided");
     var new_fleet = create_player_fleet(x, y);
     with (start_fleet) {
         // Pass over ships to the new fleet, if they are selected
@@ -87,6 +88,8 @@ function split_selected_into_new_fleet(start_fleet) {
 
 /// @self Id.Instance.obj_p_fleet
 function cancel_fleet_movement() {
+    fleet_revoke(id, "Course cancelled");
+    voyage_reset(id);
     var nearest_star = instance_nearest(x, y, obj_star);
     action = "";
     x = nearest_star.x;
@@ -158,6 +161,8 @@ function find_and_move_ship_between_fleets(out_fleet, in_fleet, index) {
 }
 
 function merge_player_fleets(main_fleet, merge_fleet) {
+    fleet_revoke(main_fleet, "Fleets merged");
+    fleet_revoke(merge_fleet, "Fleets merged");
     var _merge_ships = merge_fleet.full_ship_array();
 
     for (var i = 0; i < array_length(_merge_ships); i++) {
@@ -642,6 +647,14 @@ function calculate_fleet_bombard_score(ship_array) {
 function player_fleet_end_turn() {
     try {
         run_problem_sequence("basic_turn_end");
+        if (command_uid != "") fleet_command_tick(id);
+        var _master = voyage_master_aboard(id);
+        if (action == "move" && is_struct(_master)) {
+            voyage_prepare(id, _master);
+            voyage_turns++;
+        } else if (voyage_master != "" || voyage_actions > 0 || voyage_turns > 0) {
+            voyage_reset(id);
+        }
         acted = 0;
         if (action == "Lost") {
             set_fleet_location("Lost");
@@ -695,11 +708,254 @@ function player_fleet_end_turn() {
                 if (array_length(complex_route) > 0) {
                     arrive_at_waypoint();
                 } else {
+                    fleet_finish_voyage(id);
                     run_problem_sequence("on_arrival");
                 }
             }
         }
     } catch (_exception) {
         ERROR_HANDLER.handle_exception(_exception);
+    }
+}
+
+function fleet_captains(_fleet) {
+    var _ships = _fleet.full_ship_array();
+    var _list = [];
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var _m = 0; _m < company_length(_co); _m++) {
+            var _u = fetch_unit([_co, _m]);
+            if (!is_struct(_u) || _u.base_group != "astartes" || _u.allegiance != global.chapter_name) continue;
+            if (_u.planet_location > 0 || _u.ship_location < 0 || !array_contains(_ships, _u.ship_location)) continue;
+            if (!_u.has_role(eROLE.CAPTAIN) || _u.hp() <= 0 || _u.in_jail() || !_u.controllable() || _u.job != "none") continue;
+            if (_u.assignment() == "none") array_push(_list, _u);
+        }
+    }
+    return _list;
+}
+
+function fleet_revoke(_fleet, _reason) {
+    if (_fleet.command_uid != "") {
+        scr_event_log("", _fleet.command_title + " relinquishes command. " + _reason + ". Direct control restored.");
+    }
+    _fleet.command_uid = "";
+    _fleet.command_title = "";
+    _fleet.command_backup = false;
+    _fleet.command_patrol = false;
+    _fleet.command_start = "";
+    _fleet.command_end = "";
+}
+
+function fleet_command_tick(_fleet) {
+    if (_fleet.action == "Lost") {
+        fleet_revoke(_fleet, "Fleet lost");
+        return;
+    }
+    var _list = fleet_captains(_fleet);
+    var _captain = undefined;
+    var _best = undefined;
+    for (var i = 0; i < array_length(_list); i++) {
+        var _candidate = _list[i];
+        if (_candidate.uid == _fleet.command_uid) _captain = _candidate;
+        if (!is_struct(_best) || _candidate.experience > _best.experience) _best = _candidate;
+    }
+    if (!is_struct(_captain)) {
+        if (!_fleet.command_backup || !is_struct(_best)) {
+            fleet_revoke(_fleet, "Captain unavailable");
+            return;
+        }
+        _captain = _best;
+        _fleet.command_uid = _captain.uid;
+        _fleet.command_title = _captain.name_role();
+        scr_event_log("", _fleet.command_title + " assumes command under succession orders.");
+    }
+    // Never replace a course or divert a fleet already in transit.
+    if (!_fleet.command_patrol || _fleet.command_end == "" || _fleet.action != "" || array_length(_fleet.complex_route)) return;
+    if (!instance_exists(_fleet.orbiting)) return;
+    var _from = _fleet.orbiting;
+    if (_from.name != _fleet.command_start && _from.name != _fleet.command_end) {
+        fleet_revoke(_fleet, "Off patrol route");
+        return;
+    }
+    var _to = find_star_by_name(_from.name == _fleet.command_start ? _fleet.command_end : _fleet.command_start);
+    if (!instance_exists(_to) || _from.storm > 0 || _to.storm > 0 || !_fleet.warp_able || _fleet.acted || array_length(_fleet.problems)) {
+        fleet_revoke(_fleet, "Patrol requires review");
+        return;
+    }
+    var _ships = _fleet.full_ship_array();
+    var _threshold = _captain.has_trait("guardian") ? 70 : 50;
+    for (var j = 0; j < array_length(_ships); j++) {
+        var _ship = _ships[j];
+        if (_ship < 0 || obj_ini.ship_hp[_ship] * 100 <= obj_ini.ship_maxhp[_ship] * _threshold
+            || (obj_controller.fest_scheduled > 0 && obj_controller.fest_sid > 0 && obj_controller.fest_sid == _ship)) {
+            fleet_revoke(_fleet, "Ship damaged or reserved");
+            return;
+        }
+    }
+    var _path = new FastestRouteAlgorithm(_from.x, _from.y, _to.x, _to.y, _fleet);
+    if (_path.final_route_info[1] < 0) {
+        fleet_revoke(_fleet, "No viable course");
+        return;
+    }
+    var _route = _path.final_array_path();
+    if (!array_length(_route) || _route[array_length(_route) - 1] != _to.name) {
+        fleet_revoke(_fleet, "Route unavailable");
+        return;
+    }
+    for (var k = 0; k < array_length(_route); k++) {
+        var _stop = find_star_by_name(_route[k]);
+        if (!instance_exists(_stop) || _stop.storm > 0) {
+            fleet_revoke(_fleet, "Waypoint unavailable");
+            return;
+        }
+        if (_stop.vision > 0 && (_stop.present_fleet[eFACTION.ORK] > 0 || _stop.present_fleet[eFACTION.CHAOS] > 0
+            || _stop.present_fleet[eFACTION.TYRANIDS] > 0 || _stop.present_fleet[eFACTION.NECRONS] > 0)) {
+            fleet_revoke(_fleet, "Enemy fleet reported at " + _stop.name);
+            return;
+        }
+    }
+    with (_fleet) {
+        set_new_player_fleet_course(_route);
+    }
+}
+
+function voyage_master_aboard(_fleet) {
+    if (company_length(0) < 1) return undefined;
+    var _cm = cm_obj().get_struct();
+    if (!is_struct(_cm) || !_cm.has_role(eROLE.CHAPTERMASTER) || _cm.hp() <= 0) return undefined;
+    if (_cm.planet_location > 0 || _cm.ship_location < 0 || _cm.ship_location >= array_length(obj_ini.ship)) return undefined;
+    if (!array_contains(_fleet.full_ship_array(), _cm.ship_location)) return undefined;
+    return _cm;
+}
+
+function voyage_reset(_fleet) {
+    _fleet.voyage_master = "";
+    _fleet.voyage_turns = 0;
+    _fleet.voyage_actions = 0;
+    _fleet.voyage_training = 0;
+    _fleet.voyage_xp = 0;
+    _fleet.voyage_strength = 0;
+    _fleet.voyage_squads = [];
+    _fleet.voyage_scores = [];
+    _fleet.voyage_notes = [];
+}
+
+function voyage_prepare(_fleet, _cm) {
+    if (_fleet.voyage_master == _cm.uid) return;
+    voyage_reset(_fleet);
+    _fleet.voyage_master = _cm.uid;
+    var _ships = _fleet.full_ship_array();
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var _i = 0; _i < company_length(_co); _i++) {
+            var _u = fetch_unit([_co, _i]);
+            if (!is_struct(_u) || _u.base_group != "astartes" || _u.allegiance != global.chapter_name) continue;
+            if (_u.planet_location > 0 || _u.ship_location < 0 || !array_contains(_ships, _u.ship_location)) continue;
+            _fleet.voyage_strength++;
+            if (_u.squad == "none" || array_contains(_fleet.voyage_squads, _u.squad)) continue;
+            var _sq = fetch_squad(_u.squad);
+            if (!is_struct(_sq)) continue;
+            array_push(_fleet.voyage_squads, _u.squad);
+            array_push(_fleet.voyage_scores, _sq.cohesion);
+        }
+    }
+}
+
+function fleet_finish_voyage(_fleet) {
+    var _cm = voyage_master_aboard(_fleet);
+    if (_fleet.voyage_turns >= 3 && is_struct(_cm) && _fleet.voyage_master == _cm.uid) {
+        var _where = instance_exists(_fleet.orbiting) ? _fleet.orbiting.name : "deep space";
+        var _heading = _where + " | " + string(_fleet.voyage_turns) + " turns";
+        var _summary = _heading + "\nMarines at departure: " + string(_fleet.voyage_strength)
+            + "\nTraining sessions: " + string(_fleet.voyage_training)
+            + "\nOther activities: " + string(_fleet.voyage_actions - _fleet.voyage_training)
+            + "\nTraining XP earned: " + string(_fleet.voyage_xp);
+        var _pages = [_summary];
+        for (var i = 0; i < array_length(_fleet.voyage_squads); i++) {
+            var _sq = fetch_squad(_fleet.voyage_squads[i]);
+            if (!is_struct(_sq)) continue;
+            var _start = _fleet.voyage_scores[i];
+            var _change = _sq.cohesion - _start;
+            if (_change == 0 && _sq.cohesion >= 40) continue;
+            var _line = "Company " + string(_sq.base_company) + " | " + _sq.display_name
+                + "\nCohesion " + string(_start) + " to " + string(_sq.cohesion)
+                + " (" + (_change > 0 ? "+" : "") + string(_change) + ")";
+            if (_sq.cohesion < 40) _line += "\nLow cohesion";
+            array_push(_pages, _line);
+        }
+        for (var j = array_length(_fleet.voyage_notes) - 1; j >= 0; j--) {
+            array_push(_pages, _fleet.voyage_notes[j]);
+        }
+        // Keep the report with the Chapter Master through automatic fleet mergers.
+        _cm.last_voyage_pages = _pages;
+        scr_alert("green", "crusade", "Voyage report ready in Fleet Command: " + _heading);
+        scr_event_log("", "Chapter Master's voyage: " + _heading + ". " + string(_fleet.voyage_actions)
+            + " activities, " + string(_fleet.voyage_xp) + " training XP. See Fleet Command.");
+    }
+    voyage_reset(_fleet);
+}
+
+/// @self Id.Instance.obj_fleet_select
+function fleet_command_panel(_fleet, _x, _y, _width) {
+    draw_set_halign(fa_left);
+    draw_set_color(c_gray);
+    var _left = _x + 24;
+    var _span = _width - 48;
+    var _officer = _fleet.command_uid != "";
+    var _title = _officer ? _fleet.command_title : "Direct control";
+    draw_text_ext(_left, _y + 85, _title, 20, _span);
+    var _count = array_length(command_candidates);
+    if (_count > 0) {
+        var _pick = command_candidates[command_choice];
+        var _name = _pick.name_role();
+        var _scale = min(1, _span / max(1, string_width(_name)));
+        draw_text_transformed(_left, _y + 140, _name, _scale, _scale, 0);
+        if (point_and_click(draw_unit_buttons([_left, _y + 170], "Next Captain", [1, 1], c_blue))) {
+            command_choice = (command_choice + 1) mod _count;
+        }
+        if (point_and_click(draw_unit_buttons([_left, _y + 208], "Appoint", [1, 1], c_green))) {
+            var _available = fleet_captains(_fleet);
+            for (var i = 0; i < array_length(_available); i++) {
+                if (_available[i].uid != _pick.uid) continue;
+                _fleet.command_uid = _pick.uid;
+                _fleet.command_title = _name;
+                _officer = true;
+                break;
+            }
+        }
+    } else {
+        draw_text_ext(_left, _y + 145, "Embark an available Captain to delegate command.", 20, _span);
+    }
+    if (_officer) {
+        var _mode = _fleet.command_patrol ? "Orders: Patrol" : "Orders: Await orders";
+        if (point_and_click(draw_unit_buttons([_left, _y + 250], _mode, [1, 1], c_blue))) {
+            _fleet.command_patrol = !_fleet.command_patrol;
+            _fleet.command_start = "";
+            _fleet.command_end = "";
+        }
+        var _backup = _fleet.command_backup ? "Backup: Senior Captain" : "Backup: None";
+        if (point_and_click(draw_unit_buttons([_left, _y + 290], _backup, [1, 1], c_blue))) {
+            _fleet.command_backup = !_fleet.command_backup;
+        }
+        if (point_and_click(draw_unit_buttons([_left, _y + 330], "Resume direct control", [1, 1], c_red))) {
+            fleet_revoke(_fleet, "Relieved by Chapter Master");
+        }
+        draw_set_color(c_gray);
+        var _info = "Click Orders to toggle patrol. Current travel continues.";
+        if (_fleet.command_patrol) {
+            _info = _fleet.command_end == "" ? "Back to ships, then send the entire fleet to a star to set a patrol." : "Patrolling " + _fleet.command_start + " / " + _fleet.command_end;
+        }
+        draw_text_ext(_left, _y + 375, _info, 20, _span);
+    }
+    var _master = voyage_master_aboard(_fleet);
+    if (is_struct(_master) && array_length(_master.last_voyage_pages) > 0) {
+        var _pages = _master.last_voyage_pages;
+        var _total = array_length(_pages);
+        voyage_page = clamp(voyage_page, 0, _total - 1);
+        var _label = "Voyage report " + string(voyage_page + 1) + "/" + string(_total);
+        if (_total > 1) _label += "  >";
+        if (point_and_click(draw_unit_buttons([_left, _y + 455], _label, [1, 1], c_blue))) {
+            voyage_page = (voyage_page + 1) mod _total;
+        }
+        draw_set_color(c_gray);
+        draw_text_ext(_left, _y + 495, _pages[voyage_page], 19, _span);
     }
 }

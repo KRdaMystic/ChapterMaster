@@ -1158,6 +1158,93 @@ function squad_cohesion_turn() {
         var _sq = fetch_squad(_ids[i]);
         if (is_struct(_sq)) squad_cohesion_downtime(_sq);
     }
+    // Paired actions have priority. Include unassigned Marines in the solo pass.
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var _me = 0; _me < company_length(_co); _me++) {
+            var _unit = fetch_unit([_co, _me]);
+            if (marine_can_relax(_unit) && irandom(3) == 0) marine_solo_downtime(_unit);
+        }
+    }
+}
+
+function marine_can_relax(_unit) {
+    if (!is_struct(_unit) || _unit.base_group != "astartes" || _unit.allegiance != global.chapter_name) return false;
+    if (_unit.job != "none" || _unit.hp() <= 0 || !_unit.controllable() || _unit.in_jail()) return false;
+    if (_unit.has_role(eROLE.DREADNOUGHT) || _unit.downtime_turn == obj_controller.turn) return false;
+    if (_unit.squad != "none") {
+        var _assigned = fetch_squad(_unit.squad);
+        if (!is_struct(_assigned) || _assigned.assignment != "none") return false;
+    }
+    return true;
+}
+
+function marine_record_downtime(_unit, _text, _practice) {
+    _unit.downtime_turn = obj_controller.turn;
+    var _earned = false;
+    // Eight sessions per XP, at most ten XP over a Marine's career.
+    if (_practice && _unit.downtime_training < 80) {
+        _unit.downtime_training++;
+        if (_unit.downtime_training % 8 == 0) {
+            _unit.add_exp(1);
+            _earned = true;
+            _text += " (+1 XP)";
+        }
+    }
+    if (instance_exists(obj_turn_end) && instance_exists(obj_turn_end.report_fleet)
+        && _unit.planet_location < 1 && _unit.ship_location >= 0 && array_contains(obj_turn_end.report_ships, _unit.ship_location)) {
+        var _fleet = obj_turn_end.report_fleet;
+        _fleet.voyage_actions++;
+        if (_practice) _fleet.voyage_training++;
+        if (_earned) _fleet.voyage_xp++;
+    }
+    var _history = _unit.downtime_history;
+    array_push(_history, "Turn " + string(obj_controller.turn) + " - " + _text);
+    if (array_length(_history) > 3) array_delete(_history, 0, 1);
+    _unit.downtime_history = _history;
+}
+
+function marine_solo_downtime(_unit) {
+    var _choices = ["drills", "range", "study", "gear", "meditate"];
+    if (_unit.religion != "none" && !_unit.has_trait("faithless")) {
+        array_push(_choices, "prayer");
+        if (_unit.piety >= 40) array_push(_choices, "prayer", "prayer", "prayer");
+    }
+    if (_unit.has_trait(["duelist", "brawler", "melee_enthusiast", "champion"])) {
+        array_push(_choices, "drills", "drills", "drills");
+    }
+    if (_unit.has_trait("marksman")) array_push(_choices, "range", "range", "range");
+    if (_unit.has_trait(["scholar", "cunning"])) array_push(_choices, "study", "study", "study");
+    if (_unit.has_trait(["crafter", "mars_trained", "perfectionist"])) array_push(_choices, "gear", "gear", "gear");
+    if (_unit.has_trait("recluse")) array_push(_choices, "meditate", "meditate", "meditate");
+
+    var _action = array_random_element(_choices);
+    var _text = "";
+    var _practice = false;
+    switch (_action) {
+        case "drills":
+            _text = "Practised parries against a training servitor.";
+            _practice = true;
+            break;
+        case "range":
+            _text = "Practised firing at moving targets.";
+            _practice = true;
+            break;
+        case "study":
+            _text = "Studied ambush tactics in the campaign archives.";
+            _practice = true;
+            break;
+        case "gear":
+            _text = "Inspected and cleaned personal wargear.";
+            _practice = true;
+            break;
+        case "prayer":
+            _text = "Recited the litanies of duty.";
+            break;
+        case "meditate":
+            _text = "Meditated in silence before the next watch.";
+            break;
+    }
+    marine_record_downtime(_unit, _text, _practice);
 }
 
 function squad_cohesion_downtime(_sq) {
@@ -1170,7 +1257,9 @@ function squad_cohesion_downtime(_sq) {
         if (_marine.squad != _sq.uid) continue;
         array_push(_roster, _marine.uid);
         if (!array_contains(_sq.cohesion_roster, _marine.uid)) _newcomers++;
-        if (_marine.job == "none" && _marine.hp() > 0) array_push(_idle, _marine);
+        if (marine_can_relax(_marine) && (!_marine.has_trait("recluse") || irandom(3) == 0)) {
+            array_push(_idle, _marine);
+        }
     }
 
     var _leader = _sq.determine_leader();
@@ -1202,15 +1291,34 @@ function squad_cohesion_downtime(_sq) {
         }
     }
     if (!array_length(_partners)) return;
-    var _pair = _first.name_role() + " and " + array_random_element(_partners).name_role();
+    var _second = array_random_element(_partners);
+    var _pair = _first.name_role() + " and " + _second.name_role();
+    var _practice = false;
+    var _before = _sq.cohesion;
     var _roll = irandom(99);
     if (_roll < (_sq.cohesion < 40 ? 20 : 8)) {
         squad_cohesion_change(_sq, -3, _pair + " quarrelled over sentry duties.");
+    } else if (_roll >= 75 && abs(_first.experience - _second.experience) >= 15) {
+        var _mentor = _first.experience > _second.experience ? _first : _second;
+        var _pupil = _mentor == _first ? _second : _first;
+        _practice = true;
+        squad_cohesion_change(_sq, 1, _mentor.name_role() + " taught " + _pupil.name_role() + " how to clear a breach.");
     } else if (_sq.cohesion >= 80 && _roll < 55) {
         squad_cohesion_change(_sq, 1, _pair + " held a vigil for fallen brothers.");
     } else if (_sq.cohesion < 40) {
         squad_cohesion_change(_sq, 2, _pair + " settled their differences in the practice cages.");
     } else {
+        _practice = true;
         squad_cohesion_change(_sq, 1, _pair + " practised covering each other's advance.");
     }
+    var _delta = _sq.cohesion - _before;
+    var _note = _sq.cohesion_note + " (cohesion " + (_delta > 0 ? "+" : "") + string(_delta) + ")";
+    if (instance_exists(obj_turn_end) && instance_exists(obj_turn_end.report_fleet)
+        && _first.planet_location < 1 && _first.ship_location >= 0 && array_contains(obj_turn_end.report_ships, _first.ship_location)) {
+        var _fleet = obj_turn_end.report_fleet;
+        array_push(_fleet.voyage_notes, _note);
+        if (array_length(_fleet.voyage_notes) > 3) array_delete(_fleet.voyage_notes, 0, 1);
+    }
+    marine_record_downtime(_first, _note, _practice);
+    marine_record_downtime(_second, _note, _practice);
 }
