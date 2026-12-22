@@ -567,7 +567,11 @@ function CompanyStruct(comp) constructor {
             draw_text_transformed(xx + bound_width[0] + 5, yy + bound_height[0] + 50, leader_text, 1, 1, 0);
         }
         squad_loc = _cur_squad.squad_loci();
-        draw_text_transformed(xx + bound_width[0] + 5, yy + bound_height[0] + 75, localize("Squad Members : {0}", [_cur_squad.life_members]), 1, 1, 0);
+        var _member_line = localize("Squad Members : {0}", [_cur_squad.life_members])
+            + "     " + localize("Cohesion {0}/100", [_cur_squad.cohesion]);
+        // Keep both values on the same row even with longer translations.
+        var _line_scale = min(1, (bound_width[1] - bound_width[0] - 10) / max(1, string_width(_member_line)));
+        draw_text_transformed(xx + bound_width[0] + 5, yy + bound_height[0] + 75, _member_line, _line_scale, _line_scale, 0);
         draw_text_transformed(xx + bound_width[0] + 5, yy + bound_height[0] + 100, localize("Squad Location : {0}", [squad_loc.text]), 1, 1, 0);
 
         if (!squad_selection_mode()) {
