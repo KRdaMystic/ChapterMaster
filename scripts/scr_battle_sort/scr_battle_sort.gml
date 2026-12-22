@@ -1,5 +1,18 @@
 /// @self Id.Instance.obj_turn_end
 function scr_battle_sort() {
+    // Existing encounters have already been queued. Add only missing objectives.
+    with (obj_p_fleet) {
+        fleet_ensure_command_state(id);
+        if (op_system != "" && command_uid != "" && action == "" && !array_length(complex_route)
+            && instance_exists(orbiting) && orbiting.name == op_system && !is_struct(voyage_master_aboard(id))) {
+            try {
+                detachment_objective(id, other.id);
+            } catch (_exception) {
+                LOGGER.exception("Detachment objective interrupted", _exception);
+                detachment_hold(id, "Objective needs review");
+            }
+        }
+    }
     // This is ran in order to sort the battles that have been queued up
     // Space battles are placed in front whenever possible
     var _swap_search_start = 0;

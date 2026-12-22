@@ -50,6 +50,7 @@ equipment = {};
 artifact_map = {};
 
 squads = {};
+detachment_archive = [];
 
 // Ship Init
 
@@ -177,6 +178,7 @@ serialize = function() {
         artifact_list: _artifact_list,
         marine_structs: _marines,
         squad_structs: _squad_copies,
+        detachment_archive,
         equipment,
         gene_slaves, // squads // marines,
         chapter_data,

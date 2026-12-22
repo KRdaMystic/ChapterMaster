@@ -62,8 +62,13 @@ show = -1;
 // Capture the starting roster before any shared training changes cohesion.
 report_fleet = noone;
 report_ships = [];
+deployment_by_ship = array_create(array_length(obj_ini.ship), 0);
 with (obj_p_fleet) {
+    fleet_ensure_command_state(id);
     var _master = voyage_master_aboard(id);
+    if (!is_struct(_master) && command_uid != "" && (op_system != "" || auto_battle_mode != 0 || is_struct(deployment) || (command_patrol && command_end != "") || recall_order != "")) {
+        detachment_turn(id, other.id);
+    }
     if (is_struct(_master) && (action == "move" || (action == "" && command_patrol && command_end != ""))) {
         other.report_fleet = id;
         other.report_ships = full_ship_array();

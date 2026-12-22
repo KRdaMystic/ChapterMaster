@@ -39,22 +39,7 @@ frigate_health = 100;
 escort_health = 100;
 
 complex_route = [];
-// Plain values survive fleet serialization without saving instance references.
-command_uid = "";
-command_title = "";
-command_patrol = false;
-command_start = "";
-command_end = "";
-command_backup = false;
-voyage_turns = 0;
-voyage_actions = 0;
-voyage_master = "";
-voyage_training = 0;
-voyage_xp = 0;
-voyage_strength = 0;
-voyage_squads = [];
-voyage_scores = [];
-voyage_notes = [];
+fleet_ensure_command_state(id);
 just_left = false;
 beyond_engagement = false;
 
@@ -171,6 +156,7 @@ serialize = function() {
         x,
         y,
         point_breakdown: point_breakdown,
+        deployment,
     };
     var excluded_from_save = [
         "temp",
@@ -211,6 +197,8 @@ deserialize = function(save_data) {
             LOGGER.exception("Deserialization failed", e);
         }
     }
+
+    fleet_ensure_command_state(id);
 
     // Problems, old saves won't have this key
     problems = [];

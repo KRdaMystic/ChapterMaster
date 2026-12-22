@@ -165,8 +165,12 @@ function EndTurnBattle(_data) constructor{
         instance_deactivate_object(object);
 	}
 	static prep_battle = function(){
-		var _battle_data = {skip_battle: false};
+		var _battle_data = {skip_battle: false, manual_reason: ""};
 		var _battle_star = object;
+        if (!instance_exists(_battle_star) || (battle_type == eBATTLE_TYPES.FLEET && !instance_exists(pobject))) {
+            _battle_data.skip_battle = true;
+            return _battle_data;
+        }
 
 		_battle_data.star_x = _battle_star.x;
 		_battle_data.star_y = _battle_star.y;
@@ -267,6 +271,12 @@ function EndTurnBattle(_data) constructor{
 			_battle_data.enemy_strength = global.force_strength_descriptions[clamp(_enemy_forces, 1, 6)];
 		}
 
+        if (special != "") _battle_data.manual_reason = "Scripted encounter";
+        // Both turn-end alarm loops consume resolved encounters via skip_battle.
+        if (!_battle_data.skip_battle && special == "" && detachment_resolve_battle(self, _battle_data)) {
+            _battle_data.skip_battle = true;
+            return _battle_data;
+        }
 		battle_data = _battle_data;
 
 		buttons = {};
@@ -428,7 +438,10 @@ function EndTurnBattle(_data) constructor{
 	        draw_set_halign(fa_center);
 	        draw_set_font(fnt_40k_14b);
 
-	        var _offensive = buttons.offence.draw();
+	        if (battle_data.manual_reason != "") {
+                draw_text_transformed(xxx + 265, yyy + 195, "Manual combat - " + battle_data.manual_reason, 0.8, 0.8, 0);
+            }
+            var _offensive = buttons.offence.draw();
         	var _defensive = buttons.defence.draw();
         	if (_defensive || _offensive){
         		if (_defensive){
@@ -439,4 +452,249 @@ function EndTurnBattle(_data) constructor{
         	}
 	    }		
 	}
+}
+
+// Use the persisted ship UID: ship array indices shift when a ship sinks.
+function detachment_landed_from(_unit, _fleet) {
+    if (!struct_exists(_unit, "last_ship") || !is_struct(_unit.last_ship) || _unit.last_ship.uid == "") return false;
+    var _index = array_get_index(obj_ini.ship_uid, _unit.last_ship.uid);
+    return _index >= 0 && array_contains(_fleet.full_ship_array(), _index);
+}
+
+function detachment_has_landing_party(_fleet) {
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var i = 0; i < company_length(_co); i++) {
+            var _u = fetch_unit([_co, i]);
+            if (is_struct(_u) && _u.planet_location > 0 && _u.location_string == _fleet.orbiting.name
+                && _u.base_group == "astartes" && detachment_landed_from(_u, _fleet)) return true;
+        }
+    }
+    return false;
+}
+
+function detachment_resolve_battle(_battle, _data) {
+    var _naval = _battle.battle_type == eBATTLE_TYPES.FLEET;
+    var _fleet = _battle.pobject;
+    var _star = _battle.object;
+    if (!_naval) {
+        if (_battle.planet <= 0 || _data.marines <= 0 || _data.vehicles > 0) {
+            _data.manual_reason = "Requires a Marine-only landing force";
+            return false;
+        }
+        // Only unassigned sector encounters need a proximity lookup.
+        if (_fleet == noone) _fleet = instance_nearest(_star.x, _star.y, obj_p_fleet);
+        _data.manual_reason = "No eligible Captain in orbit";
+    }
+    if (!instance_exists(_fleet) || _fleet.orbiting != _star.id || _fleet.action != ""
+        || _fleet.command_uid == "") return false;
+    if ((_fleet.auto_battle_mode & (_naval ? 1 : 2)) == 0) {
+        _data.manual_reason = "";
+        return false;
+    }
+    if (is_struct(voyage_master_aboard(_fleet))) {
+        _data.manual_reason = "Chapter Master present";
+        return false;
+    }
+    var _captain = undefined;
+    var _officers = fleet_captains(_fleet);
+    for (var i = 0; i < array_length(_officers); i++) {
+        if (_officers[i].uid == _fleet.command_uid) _captain = _officers[i];
+    }
+    if (!is_struct(_captain)) return false;
+    if (array_length(_fleet.problems)) {
+        _data.manual_reason = "Active fleet event";
+        return false;
+    }
+    if (_naval) return detachment_naval(_fleet, _captain, _star, _data);
+    return detachment_ground(_fleet, _captain, _battle, _data);
+}
+
+function detachment_log_battle(_fleet, _text) {
+    var _entry = "Turn " + string(obj_controller.turn) + " | " + _text;
+    if (is_struct(_fleet.deployment)) {
+        var _tour = _fleet.deployment;
+        if (!struct_exists(_tour, "engagements")) _tour.engagements = [];
+        array_push(_tour.engagements, _entry);
+    }
+    scr_event_log("", _fleet.command_title + " | " + _entry);
+    scr_alert("yellow", "crusade", _text);
+}
+
+function detachment_leadership(_captain) {
+    return 1 + clamp(_captain.experience / 1000, 0, 0.15)
+        + (_captain.has_trait(["cunning", "natural_leader"]) ? 0.08 : 0);
+}
+
+// Resolve up to four simultaneous volleys. Class weights are in escort equivalents.
+function detachment_naval(_fleet, _captain, _star, _data) {
+    if (array_length(_data.allied_fleets) || !array_length(_data.enemy_fleets)) return false;
+    var _ships = _fleet.full_ship_array();
+    if (!array_length(_ships)) return false;
+    var _weights = [];
+    for (var i = 0; i < array_length(_ships); i++) {
+        var _sid = _ships[i];
+        if (_sid < 0 || obj_ini.ship_hp[_sid] <= 0 || obj_ini.ship_maxhp[_sid] <= 0) return false;
+        array_push(_weights, array_contains(_fleet.capital_num, _sid) ? 5 : (array_contains(_fleet.frigate_num, _sid) ? 2 : 1));
+    }
+    var _foes = [];
+    var _targets = [];
+    for (var i = 0; i < instance_number(obj_en_fleet); i++) {
+        var _foe = instance_find(obj_en_fleet, i);
+        if (_foe.orbiting != _star.id) continue;
+        var _enemy = false;
+        for (var j = 0; j < array_length(_data.enemy_fleets); j++) {
+            if (_data.enemy_fleets[j].owner == _foe.owner) _enemy = true;
+        }
+        if (!_enemy || _foe.action != "" || array_length(_foe.problems) || struct_names_count(_foe.cargo_data) > 0) return false;
+        array_push(_foes, _foe);
+        for (var j = 0; j < _foe.capital_number; j++) array_push(_targets, {fleet: _foe, weight: 5, hull: 5});
+        for (var j = 0; j < _foe.frigate_number; j++) array_push(_targets, {fleet: _foe, weight: 2, hull: 2});
+        for (var j = 0; j < _foe.escort_number; j++) array_push(_targets, {fleet: _foe, weight: 1, hull: 1});
+    }
+    if (!array_length(_targets)) return false;
+    _targets = array_shuffle(_targets);
+    var _total = array_length(_targets);
+    var _lead = detachment_leadership(_captain);
+    var _lost = [];
+    var _damage = 0;
+    repeat (4) {
+        var _power = 0;
+        var _opposition = 0;
+        for (var j = 0; j < array_length(_targets); j++) _opposition += _targets[j].hull;
+        for (var j = 0; j < array_length(_ships); j++) {
+            var _s = _ships[j];
+            _power += _weights[j] * obj_ini.ship_hp[_s] / obj_ini.ship_maxhp[_s];
+        }
+        if (_opposition <= 0 || _power <= 0) break;
+        var _outgoing = _power * _lead * random_range(0.26, 0.52);
+        var _incoming = _opposition * random_range(0.18, 0.38) / _lead;
+        while (_outgoing > 0 && array_length(_targets)) {
+            var _target = _targets[array_length(_targets) - 1];
+            var _hit = min(_outgoing, _target.hull);
+            _target.hull -= _hit;
+            _outgoing -= _hit;
+            if (_target.hull <= 0) {
+                if (_target.weight == 5) _target.fleet.capital_number--;
+                else if (_target.weight == 2) _target.fleet.frigate_number--;
+                else _target.fleet.escort_number--;
+                array_pop(_targets);
+            }
+        }
+        var _start = irandom(array_length(_ships) - 1);
+        for (var j = 0; j < array_length(_ships) && _incoming > 0; j++) {
+            var _slot = (_start + j) % array_length(_ships);
+            var _s = _ships[_slot];
+            if (obj_ini.ship_hp[_s] <= 0) continue;
+            var _scale = obj_ini.ship_maxhp[_s] / _weights[_slot];
+            var _hit = min(obj_ini.ship_hp[_s], ceil(_incoming * _scale));
+            obj_ini.ship_hp[_s] -= _hit;
+            _damage += _hit;
+            _incoming -= _hit / _scale;
+            if (obj_ini.ship_hp[_s] <= 0) array_push(_lost, _s);
+        }
+    }
+    for (var i = 0; i < array_length(_foes); i++) {
+        var _foe = _foes[i];
+        if (_foe.capital_number + _foe.frigate_number + _foe.escort_number <= 0) instance_destroy(_foe);
+    }
+    var _wiped = array_length(_lost) == array_length(_ships);
+    var _result = _wiped ? "Fleet lost" : (array_length(_targets) ? "Contested" : "Victory");
+    detachment_log_battle(_fleet, "Naval | " + _star.name + " | " + _result
+        + ". Enemy ships sunk: " + string(_total - array_length(_targets))
+        + ". Ships lost: " + string(array_length(_lost)) + ". Hull damage: " + string(_damage));
+    // Remove high indices first so later ship references stay valid.
+    array_sort(_lost, false);
+    for (var i = 0; i < array_length(_lost); i++) scr_kill_ship(_lost[i]);
+    if (_wiped) {
+        fleet_revoke(_fleet, "Fleet destroyed");
+        instance_destroy(_fleet);
+    } else if ((array_length(_targets) || array_length(_lost)) && _fleet.recall_order == "") {
+        detachment_recall(_fleet, "Home", "Naval losses or unresolved engagement");
+    }
+    return true;
+}
+
+function detachment_ground(_fleet, _captain, _battle, _data) {
+    var _star = _battle.object;
+    var _p = _battle.planet;
+    var _enemy = _battle.opponent;
+    _data.manual_reason = "Special enemy or planetary conditions";
+    // Keep battles with diplomatic, tomb or special victory conditions interactive.
+    if (!array_contains([eFACTION.ORK, eFACTION.TAU, eFACTION.CHAOS, eFACTION.HERETICS,
+        eFACTION.TYRANIDS, eFACTION.NECRONS], _enemy)) return false;
+    // 0 = dormant, 1 = awake, 2 = no tomb. Only an awake tomb needs manual resolution.
+    if (_star.p_demons[_p] > 0 || awake_tomb_world(_star.p_feature[_p]) == 1
+        || planet_feature_bool(_star.p_feature[_p], eP_FEATURES.GENE_STEALER_CULT)) return false;
+    var _world = new PlanetData(_p, _star);
+    var _threat = _world.planet_forces[_enemy];
+    if (_threat <= 0 || _threat > 6 || floor(_threat) != _threat) return false;
+    _data.manual_reason = "Mixed or unavailable landing force";
+    var _ordered = _battle.pobject != noone && _fleet.op_system == _star.name
+        && _fleet.op_planet == _p && array_length(_fleet.op_party) > 0;
+    var _party = [];
+    var _squads = [];
+    var _power = 0;
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var i = 0; i < company_length(_co); i++) {
+            var _u = fetch_unit([_co, i]);
+            if (!is_struct(_u) || _u.planet_location != _p || _u.location_string != _star.name) continue;
+            if (_u.base_group != "astartes" || _u.allegiance != global.chapter_name || _u.has_role(eROLE.CHAPTERMASTER)
+                || _u.hp() <= 0 || _u.in_jail() || _u.job != "none") return false;
+            if (_ordered) {
+                if (!array_contains(_fleet.op_party, _u.uid)) return false;
+            } else if (!detachment_landed_from(_u, _fleet)) return false;
+            array_push(_party, _u);
+            var _team = 1;
+            if (_u.squad != "none") {
+                var _sq = fetch_squad(_u.squad);
+                if (is_struct(_sq)) {
+                    _team += squad_cohesion_bonus(_sq) / 100;
+                    if (!array_contains(_squads, _u.squad)) array_push(_squads, _u.squad);
+                }
+            }
+            var _skill = clamp((_u.weapon_skill + _u.ballistic_skill) / 100, 0.5, 1.7);
+            _power += _skill * _team * clamp(_u.hp_portion(), 0.1, 1) * sqrt(_u.get_unit_size());
+        }
+    }
+    if (!array_length(_party) || array_length(_party) != _data.marines) return false;
+    var _fort = _world.current_owner <= eFACTION.ECCLESIARCHY ? _world.fortification_level : 0;
+    var _defence = _power * detachment_leadership(_captain) * (1 + 0.05 * _fort);
+    var _attack = 4 * _threat + 2 * sqr(_threat);
+    var _odds = _defence / (_defence + _attack);
+    var _won = random(1) < _odds;
+    var _dead = 0;
+    var _wounded = 0;
+    // Work backwards so roster compaction never skips a casualty.
+    for (var i = array_length(_party) - 1; i >= 0; i--) {
+        var _u = _party[i];
+        if (random(1) < (1 - _odds) * (_won ? 0.45 : 0.9)) {
+            var _damage = ceil(_u.max_health() * random_range(0.2, _won ? 0.85 : 1.15));
+            if (_damage >= _u.hp()) {
+                _star.p_player[_p] = max(0, _star.p_player[_p] - _u.get_unit_size());
+                _u.kill(true, true);
+                _dead++;
+                continue;
+            }
+            _u.add_or_sub_health(-_damage);
+            _wounded++;
+        }
+        if (_won) _u.add_exp(1);
+    }
+    var _remaining = _threat;
+    if (_won) {
+        _remaining = _world.edit_forces(_enemy, max(0, _threat - (_odds > 0.75 ? 2 : 1)));
+        obj_controller.requisition += 6 * sqr(_threat);
+        if (!_remaining) {
+            _star.p_raided[_p] = 1;
+            if (_enemy == eFACTION.TYRANIDS && _world.current_owner == _enemy) _world.return_to_first_owner(true);
+        }
+    }
+    for (var j = 0; j < array_length(_squads); j++) {
+        var _sq = fetch_squad(_squads[j]);
+        if (is_struct(_sq)) squad_cohesion_change(_sq, _won ? 2 : -2, _won ? "Held the line together." : "The defence faltered.");
+    }
+    detachment_log_battle(_fleet, "Ground | " + _world.name() + (_won ? " | Victory" : " | Defeat")
+        + ". Enemy strength: " + string(_threat) + " to " + string(_remaining)
+        + ". Killed: " + string(_dead) + ". Wounded: " + string(_wounded));
+    return true;
 }

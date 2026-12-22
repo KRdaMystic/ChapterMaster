@@ -443,6 +443,7 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
             _mission_string += $"\n{_unit_report_string}";
         }
 
+        detachment_request_result(uid, _success ? "Beast hunt succeeded" : "Beast hunt failed");
         scr_popup($"Beast Hunt on {p_data.name()}", _mission_string, "", _pop_data);
         for (var i = 0; i < array_length(_hunters); i++) {
             _hunters[i].job = "none";
@@ -598,6 +599,7 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
             p_data.add_disposition(disp_loss);
         }
         _mission_string += $"\n{_unit_report_string}";
+        detachment_request_result(uid, _unit_pass[0] ? "PDF training succeeded" : "PDF training failed");
         scr_popup($"Training Forces on {p_data.name()}", _mission_string, "", "");
         _trainer.job = "none";
     };

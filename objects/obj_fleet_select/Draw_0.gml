@@ -138,6 +138,17 @@ if (!instance_exists(obj_drop_select) && !instance_exists(obj_bomb_select)) {
                         var ship_count = player_fleet_ship_count(player_fleet);
                         var fleet_selected = player_fleet_selected_count(player_fleet);
                         var move_fleet;
+                        fleet_ensure_command_state(player_fleet);
+                        if (array_length(player_fleet.op_party) || player_fleet.op_request != "") {
+                            detachment_hold(player_fleet, "Recover mission personnel before moving");
+                            instance_activate_object(obj_star);
+                            exit;
+                        }
+                        if (player_fleet.op_order != "" && ship_count != fleet_selected) {
+                            detachment_hold(player_fleet, "Select the whole detachment");
+                            instance_activate_object(obj_star);
+                            exit;
+                        }
                         if (ship_count && fleet_selected) {
                             if (ship_count == fleet_selected) {
                                 move_fleet = player_fleet;
@@ -147,6 +158,15 @@ if (!instance_exists(obj_drop_select) && !instance_exists(obj_bomb_select)) {
                             var final_course = star_travel.final_array_path();
                             if (keyboard_check(vk_shift)) {
                                 final_course = [sys.name];
+                            }
+                            if (move_fleet.recall_order != "") {
+                                move_fleet.recall_order = "";
+                                move_fleet.command_notice = "";
+                                move_fleet.command_patrol = false;
+                            }
+                            if (move_fleet.op_order != "") {
+                                move_fleet.op_system = sys.name;
+                                move_fleet.command_notice = "";
                             }
                             if (move_fleet.command_patrol) {
                                 move_fleet.command_start = mine.name;

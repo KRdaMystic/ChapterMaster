@@ -1197,6 +1197,14 @@ function marine_record_downtime(_unit, _text, _practice) {
         if (_practice) _fleet.voyage_training++;
         if (_earned) _fleet.voyage_xp++;
     }
+    if (instance_exists(obj_turn_end) && _unit.planet_location < 1 && _unit.ship_location >= 0
+        && _unit.ship_location < array_length(obj_turn_end.deployment_by_ship)) {
+        var _tour = obj_turn_end.deployment_by_ship[_unit.ship_location];
+        if (is_struct(_tour)) {
+            if (_practice) _tour.training++;
+            if (_earned) _tour.xp++;
+        }
+    }
     var _history = _unit.downtime_history;
     array_push(_history, "Turn " + string(obj_controller.turn) + " - " + _text);
     if (array_length(_history) > 3) array_delete(_history, 0, 1);
@@ -1294,11 +1302,13 @@ function squad_cohesion_downtime(_sq) {
     var _second = array_random_element(_partners);
     var _pair = _first.name_role() + " and " + _second.name_role();
     var _practice = false;
+    var _mentored = false;
     var _before = _sq.cohesion;
     var _roll = irandom(99);
     if (_roll < (_sq.cohesion < 40 ? 20 : 8)) {
         squad_cohesion_change(_sq, -3, _pair + " quarrelled over sentry duties.");
     } else if (_roll >= 75 && abs(_first.experience - _second.experience) >= 15) {
+        _mentored = true;
         var _mentor = _first.experience > _second.experience ? _first : _second;
         var _pupil = _mentor == _first ? _second : _first;
         _practice = true;
@@ -1318,6 +1328,14 @@ function squad_cohesion_downtime(_sq) {
         var _fleet = obj_turn_end.report_fleet;
         array_push(_fleet.voyage_notes, _note);
         if (array_length(_fleet.voyage_notes) > 3) array_delete(_fleet.voyage_notes, 0, 1);
+    }
+    if (instance_exists(obj_turn_end) && _first.planet_location < 1 && _first.ship_location >= 0
+        && _first.ship_location < array_length(obj_turn_end.deployment_by_ship)) {
+        var _tour = obj_turn_end.deployment_by_ship[_first.ship_location];
+        if (is_struct(_tour)) {
+            if (_delta < 0) _tour.disputes++;
+            if (_mentored) _tour.lessons++;
+        }
     }
     marine_record_downtime(_first, _note, _practice);
     marine_record_downtime(_second, _note, _practice);
