@@ -557,15 +557,19 @@ function detachment_naval(_fleet, _captain, _star, _data) {
     var _lead = detachment_leadership(_captain);
     var _lost = [];
     var _damage = 0;
+    var _state = detachment_hull_state(_fleet, _captain, _ships);
+    var _max_held = _state.held;
     repeat (4) {
         var _power = 0;
         var _opposition = 0;
         for (var j = 0; j < array_length(_targets); j++) _opposition += _targets[j].hull;
         for (var j = 0; j < array_length(_ships); j++) {
             var _s = _ships[j];
+            if (_state.held > 0 && _state.reserve[j]) continue;
             _power += _weights[j] * obj_ini.ship_hp[_s] / obj_ini.ship_maxhp[_s];
         }
         if (_opposition <= 0 || _power <= 0) break;
+        _max_held = max(_max_held, _state.held);
         var _outgoing = _power * _lead * random_range(0.26, 0.52);
         var _incoming = _opposition * random_range(0.18, 0.38) / _lead;
         while (_outgoing > 0 && array_length(_targets)) {
@@ -584,6 +588,7 @@ function detachment_naval(_fleet, _captain, _star, _data) {
         for (var j = 0; j < array_length(_ships) && _incoming > 0; j++) {
             var _slot = (_start + j) % array_length(_ships);
             var _s = _ships[_slot];
+            if (_state.held > 0 && _state.reserve[_slot]) continue;
             if (obj_ini.ship_hp[_s] <= 0) continue;
             var _scale = obj_ini.ship_maxhp[_s] / _weights[_slot];
             var _hit = min(obj_ini.ship_hp[_s], ceil(_incoming * _scale));
@@ -592,6 +597,8 @@ function detachment_naval(_fleet, _captain, _star, _data) {
             _incoming -= _hit / _scale;
             if (obj_ini.ship_hp[_s] <= 0) array_push(_lost, _s);
         }
+        _state = detachment_hull_state(_fleet, _captain, _ships);
+        if (_state.withdraw) break;
     }
     for (var i = 0; i < array_length(_foes); i++) {
         var _foe = _foes[i];
@@ -601,15 +608,20 @@ function detachment_naval(_fleet, _captain, _star, _data) {
     var _result = _wiped ? "Fleet lost" : (array_length(_targets) ? "Contested" : "Victory");
     detachment_log_battle(_fleet, "Naval | " + _star.name + " | " + _result
         + ". Enemy ships sunk: " + string(_total - array_length(_targets))
-        + ". Ships lost: " + string(array_length(_lost)) + ". Hull damage: " + string(_damage));
+        + ". Ships lost: " + string(array_length(_lost)) + ". Hull damage: " + string(_damage)
+        + ". Peak reserves: " + string(_max_held) + ". Fleet hull: " + string(round(_state.percent)) + "%");
     // Remove high indices first so later ship references stay valid.
     array_sort(_lost, false);
     for (var i = 0; i < array_length(_lost); i++) scr_kill_ship(_lost[i]);
     if (_wiped) {
         fleet_revoke(_fleet, "Fleet destroyed");
         instance_destroy(_fleet);
-    } else if ((array_length(_targets) || array_length(_lost)) && _fleet.recall_order == "") {
-        detachment_recall(_fleet, "Home", "Naval losses or unresolved engagement");
+    } else if (_fleet.recall_order == "") {
+        if (_state.withdraw) {
+            detachment_recall(_fleet, "Home", "Hull damage");
+        } else if (_fleet.hull_policy == 2 && (array_length(_targets) || array_length(_lost))) {
+            detachment_recall(_fleet, "Home", "Naval losses or unresolved engagement");
+        }
     }
     return true;
 }

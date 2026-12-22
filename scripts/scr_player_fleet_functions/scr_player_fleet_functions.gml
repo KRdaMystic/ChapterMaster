@@ -16,6 +16,8 @@ function fleet_ensure_command_state(_fleet) {
     if (!variable_instance_exists(_fleet, "auto_battle_mode")) _fleet.auto_battle_mode = 0;
     if (!variable_instance_exists(_fleet, "deployment")) _fleet.deployment = 0;
     if (!variable_instance_exists(_fleet, "recall_order")) _fleet.recall_order = "";
+    // 0 = reserve damaged ships, 1 = press on, 2 = first damaged ship.
+    if (!variable_instance_exists(_fleet, "hull_policy")) _fleet.hull_policy = 0;
     if (!variable_instance_exists(_fleet, "tour_limit")) _fleet.tour_limit = 0;
     if (!variable_instance_exists(_fleet, "command_notice")) _fleet.command_notice = "";
     if (!variable_instance_exists(_fleet, "voyage_turns")) _fleet.voyage_turns = 0;
@@ -280,6 +282,12 @@ function move_ship_between_player_fleets(out_fleet, in_fleet, class, index) {
 }
 
 function delete_ship_from_fleet(index, fleet) {
+    // Keep destroyed hull in the denominator until the deployment closes.
+    if (is_struct(fleet.deployment) && obj_ini.ship_hp[index] <= 0) {
+        var _tour = fleet.deployment;
+        if (!struct_exists(_tour, "lost_hull")) _tour.lost_hull = 0;
+        _tour.lost_hull += obj_ini.ship_maxhp[index];
+    }
     var _ship_class = player_ships_class(index);
     if (_ship_class == "capital") {
         var _delete_index = array_get_index(fleet.capital_num, index);
@@ -791,6 +799,50 @@ function fleet_revoke(_fleet, _reason) {
     _fleet.command_end = "";
 }
 
+// Calculate with unrounded hull totals. Reserve flags follow the supplied ship order.
+function detachment_hull_state(_fleet, _captain, _ships) {
+    var _limit = _captain.has_trait("guardian") ? 70 : 50;
+    var _total = 0;
+    var _remaining = 0;
+    var _low = 0;
+    var _alive = 0;
+    var _reserve = [];
+    if (is_struct(_fleet.deployment) && struct_exists(_fleet.deployment, "lost_hull")) {
+        _total = _fleet.deployment.lost_hull;
+    }
+    for (var i = 0; i < array_length(_ships); i++) {
+        var _ship = _ships[i];
+        array_push(_reserve, false);
+        if (_ship < 0 || _ship >= array_length(obj_ini.ship_maxhp)) continue;
+        var _capacity = obj_ini.ship_maxhp[_ship];
+        if (_capacity <= 0) continue;
+        var _hp = clamp(obj_ini.ship_hp[_ship], 0, _capacity);
+        _total += _capacity;
+        _remaining += _hp;
+        if (_hp <= 0) continue;
+        _alive++;
+        if (_hp * 100 <= _capacity * _limit) {
+            _low++;
+            _reserve[i] = true;
+        }
+    }
+    // If intercepted without a healthy screen, all survivors must defend themselves.
+    var _screen = _fleet.hull_policy == 0 && _alive > _low;
+    return {
+        percent: 100 * _remaining / max(1, _total),
+        threshold: _limit,
+        withdraw: _fleet.hull_policy == 2 ? _low > 0 : _remaining * 100 <= _total * _limit,
+        held: _screen ? _low : 0,
+        reserve: _reserve
+    };
+}
+
+function detachment_check_hull(_fleet, _captain, _ships) {
+    if (_fleet.recall_order != "") return;
+    var _health = detachment_hull_state(_fleet, _captain, _ships);
+    if (_health.withdraw) detachment_recall(_fleet, "Home", "Hull damage");
+}
+
 function fleet_command_tick(_fleet) {
     fleet_ensure_command_state(_fleet);
     if (_fleet.action == "Lost") {
@@ -816,14 +868,7 @@ function fleet_command_tick(_fleet) {
         scr_event_log("", _fleet.command_title + " assumes command under succession orders.");
     }
     if (_fleet.op_system != "" && _fleet.action == "" && instance_exists(_fleet.orbiting)) {
-        var _active_ships = _fleet.full_ship_array();
-        var _limit = _captain.has_trait("guardian") ? 70 : 50;
-        for (var _i = 0; _i < array_length(_active_ships); _i++) {
-            var _idx = _active_ships[_i];
-            if (_idx >= 0 && _fleet.recall_order == "" && obj_ini.ship_hp[_idx] * 100 <= obj_ini.ship_maxhp[_idx] * _limit) {
-                detachment_recall(_fleet, "Home", "Hull damage");
-            }
-        }
+        detachment_check_hull(_fleet, _captain, _fleet.full_ship_array());
         if (_fleet.tour_limit > 0 && is_struct(_fleet.deployment) && _fleet.deployment.turns > _fleet.tour_limit
             && _fleet.recall_order == "") detachment_recall(_fleet, "Home", "Tour complete");
         if (_fleet.recall_order == "" || array_length(_fleet.op_party) || _fleet.op_request != "") return;
@@ -841,7 +886,6 @@ function fleet_command_tick(_fleet) {
     if (_fleet.recall_order == "" && (!_fleet.command_patrol || _fleet.command_end == "")) return;
     var _from = _fleet.orbiting;
     var _ships = _fleet.full_ship_array();
-    var _threshold = _captain.has_trait("guardian") ? 70 : 50;
     for (var j = 0; j < array_length(_ships); j++) {
         var _ship = _ships[j];
         if (_ship < 0 || _ship >= array_length(obj_ini.ship) || obj_ini.ship_hp[_ship] <= 0
@@ -849,10 +893,8 @@ function fleet_command_tick(_fleet) {
             fleet_revoke(_fleet, "Ship unavailable");
             return;
         }
-        if (_fleet.recall_order == "" && obj_ini.ship_hp[_ship] * 100 <= obj_ini.ship_maxhp[_ship] * _threshold) {
-            detachment_recall(_fleet, "Home", "Hull damage");
-        }
     }
+    detachment_check_hull(_fleet, _captain, _ships);
     if (_fleet.recall_order == "" && is_struct(_fleet.deployment) && _fleet.tour_limit > 0
         && _fleet.deployment.turns > _fleet.tour_limit) {
         detachment_recall(_fleet, "Home", "Tour complete");
@@ -897,7 +939,7 @@ function fleet_command_tick(_fleet) {
             detachment_hold(_fleet, "Waypoint unavailable");
             return;
         }
-        if (_stop.vision > 0 && (_stop.present_fleet[eFACTION.ORK] > 0 || _stop.present_fleet[eFACTION.CHAOS] > 0
+        if (_stop.name != _from.name && _stop.vision > 0 && (_stop.present_fleet[eFACTION.ORK] > 0 || _stop.present_fleet[eFACTION.CHAOS] > 0
             || _stop.present_fleet[eFACTION.TYRANIDS] > 0 || _stop.present_fleet[eFACTION.NECRONS] > 0)) {
             detachment_hold(_fleet, "Enemy fleet reported at " + _stop.name);
             return;
@@ -1064,6 +1106,30 @@ function fleet_command_panel(_fleet, _x, _y, _width) {
         draw_text_ext(_left, _y + 375, _info, 20, _span);
     }
     var _master = voyage_master_aboard(_fleet);
+    if (_officer && !is_struct(_master)) {
+        var _policies = ["Reserve damaged", "Press on", "First ship"];
+        var _label_policy = "Hull: " + _policies[_fleet.hull_policy];
+        if (point_and_click(draw_unit_buttons([_left, _y + 455], _label_policy, [1, 1], c_blue))) {
+            _fleet.hull_policy = (_fleet.hull_policy + 1) mod 3;
+        }
+        for (var _ci = 0; _ci < _count; _ci++) {
+            var _off = command_candidates[_ci];
+            if (_off.uid != _fleet.command_uid) continue;
+            var _h = detachment_hull_state(_fleet, _off, _fleet.full_ship_array());
+            var _readout = "Fleet hull " + string_format(_h.percent, 0, 1) + "%";
+            var _cutoff = string(_h.threshold) + "%";
+            if (_fleet.hull_policy == 2) {
+                _readout += "\nRecall at " + _cutoff + " on any ship.";
+            } else {
+                _readout += "\nRecall at " + _cutoff + " fleet hull.";
+                if (_fleet.hull_policy == 0) _readout += "\nNaval auto-battle reserves: " + string(_h.held);
+                else _readout += "\nAll ships fight.";
+            }
+            draw_set_color(c_gray);
+            draw_text_ext(_left, _y + 495, _readout, 19, _span);
+            break;
+        }
+    }
     if (is_struct(_master) && array_length(_master.last_voyage_pages) > 0) {
         var _pages = _master.last_voyage_pages;
         var _total = array_length(_pages);
