@@ -205,6 +205,11 @@ try {
                 }
             }
 
+            if (!target.space_hulk && !target.craftworld && (p_data.has_feature(eP_FEATURES.MONASTERY)
+                || is_struct(obj_ini.fortress_project) || p_data.current_owner == eFACTION.PLAYER
+                || p_data.has_feature(eP_FEATURES.RECRUITING_WORLD) || p_data.player_forces > 0)) {
+                array_push(buttons, "Fortress");
+            }
             while (array_length(shutters) < array_length(buttons)) {
                 array_push(shutters, new ShutterButton());
             }
@@ -292,7 +297,10 @@ try {
         }
         var _p_fleet = target.get_orbiting_player_fleet();
         if (current_button != "") {
-            if (array_contains(["Build", "Base", "Arsenal", "Gene-Vault"], current_button)) {
+            if (current_button == "Fortress") {
+                // A preview opens the same slate without adding a planetary feature.
+                feature = new FeatureSelected({f_type: eP_FEATURES.MONASTERY}, target, _planet);
+            } else if (array_contains(["Build", "Base", "Arsenal", "Gene-Vault"], current_button)) {
                 var _building = instance_create(x, y, obj_temp_build);
                 _building.set_planet_data(p_data);
                 //is cm at this location

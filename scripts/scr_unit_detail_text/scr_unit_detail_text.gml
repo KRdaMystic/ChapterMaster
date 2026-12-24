@@ -46,6 +46,15 @@ function scr_unit_detail_text() {
         chapter_role += $"{unit_name}, {unit_role}.";
     }
     unit_data_string += chapter_role;
+    if (is_astartes && allegiance == global.chapter_name) {
+        var _p = chapel_state(self);
+        unit_data_string += "\n" + chapel_reading(_p);
+        if (_p.calling != "") unit_data_string += "\n" + _p.calling;
+        if (_p.mentor != "") unit_data_string += "\nMentored by " + _p.mentor;
+        if (_p.dispute != "") unit_data_string += "\nAt odds with " + _p.dispute;
+        if (_p.grief != "") unit_data_string += "\nMourning " + _p.grief;
+        if (_p.ward >= obj_controller.turn) unit_data_string += "\nWarded through turn " + string(_p.ward);
+    }
     if (is_astartes && struct_exists(self, "downtime_history") && array_length(downtime_history) > 0) {
         unit_data_string += "\nRecent downtime";
         if (downtime_training < 80) {

@@ -2108,6 +2108,8 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
     };
 
     static edit_corruption = function(edit) {
+        if (edit > 0 && struct_exists(self, "spirit") && is_struct(spirit)
+            && spirit.ward >= obj_controller.turn) edit = ceil(edit * 0.65);
         corruption = edit > 0 ? min(100, corruption + edit) : max(0, corruption + edit);
     };
 

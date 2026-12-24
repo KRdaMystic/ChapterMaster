@@ -51,6 +51,10 @@ artifact_map = {};
 
 squads = {};
 detachment_archive = [];
+fortress_project = 0;
+chapel_logbook = [];
+chapel_honours = [];
+chapel_deputy = "";
 
 // Ship Init
 
@@ -179,6 +183,10 @@ serialize = function() {
         marine_structs: _marines,
         squad_structs: _squad_copies,
         detachment_archive,
+        fortress_project,
+        chapel_logbook,
+        chapel_honours,
+        chapel_deputy,
         equipment,
         gene_slaves, // squads // marines,
         chapter_data,

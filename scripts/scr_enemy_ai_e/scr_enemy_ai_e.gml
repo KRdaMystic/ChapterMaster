@@ -596,7 +596,7 @@ function scr_enemy_ai_e() {
             //fortress monestary
             if (p_owner[run] == eFACTION.PLAYER) {
                 var monestary = search_planet_features(p_feature[run], eP_FEATURES.MONASTERY);
-                if (array_length(monestary) > 0) {
+                if (array_length(monestary) > 0 && p_feature[run][monestary[0]].player_controlled()) {
                     monestary = p_feature[run][monestary[0]];
                     var md = 225;
                     var ms = 300;
@@ -608,6 +608,11 @@ function scr_enemy_ai_e() {
                         ms = 400;
                         ml = 48;
                         build_rate2 = 5;
+                    }
+                    if (monestary.bastion) {
+                        md += 40;
+                        ms += 50;
+                        ml += 4;
                     }
                     if (scr_has_adv("Crafters")) {
                         build_rate = 3;
@@ -627,10 +632,10 @@ function scr_enemy_ai_e() {
                         p_defenses[run] += 1;
                     }
 
-                    if (((obj_controller.turn / build_rate) == round(obj_controller.turn / build_rate)) && (p_lasers[run] > ml)) {
+                    if (((obj_controller.turn / build_rate) == round(obj_controller.turn / build_rate)) && (p_lasers[run] < ml)) {
                         p_lasers[run] += 1;
                     }
-                    if (((obj_controller.turn / build_rate2) == round(obj_controller.turn / build_rate2)) && (p_fortified[run] < 5)) {
+                    if (((obj_controller.turn / build_rate2) == round(obj_controller.turn / build_rate2)) && (p_fortified[run] < (monestary.bastion ? 6 : 5))) {
                         p_fortified[run] += 1;
                     }
                     if (monestary.forge > 0) {

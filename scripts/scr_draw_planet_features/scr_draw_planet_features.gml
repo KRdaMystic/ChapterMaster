@@ -157,15 +157,7 @@ function FeatureSelected(_feature, _system, _planet) constructor {
                 draw_set_color(c_gray);
                 break;
             case eP_FEATURES.MONASTERY:
-                draw_text_transformed(xx + (area_width / 2), yy + 10, feature.name, 2, 2, 0);
-                if (feature.forge == 0) {
-                    draw_text_transformed(xx + 80, yy + 50, "Forge", 1, 1, 0);
-                    if (draw_building_builder(xx + 40, yy + 70, 500, spr_forge_holo)) {
-                        obj_controller.requisition -= 500;
-                        feature.forge = 1;
-                        feature.forge_data = new PlayerForge();
-                    }
-                }
+                fortress_panel(self, xx, yy, area_width);
                 break;
             case eP_FEATURES.ORKSTRONGHOLD:
                 title = "Ork Stronghold";
@@ -231,4 +223,110 @@ function FeatureSelected(_feature, _system, _planet) constructor {
         }
         return "done";
     };
+}
+
+// The feature slate is 511 x 350 when open. Keep all input within its hit box.
+function fortress_button(_x, _y, _width, _text, _enabled) {
+    var _hot = _enabled && scr_hit(_x, _y, _x + _width, _y + 30);
+    field_box(_x, _y, _width, 30, _hot ? make_color_rgb(85, 65, 35) : make_color_rgb(23, 35, 37));
+    field_box(_x, _y, _width, 30, _enabled ? c_gray : c_dkgray, true);
+    field_text(_x + 8, _y + 5, _text, _width - 16, _enabled ? c_white : c_gray);
+    return _enabled && point_and_click([_x, _y, _x + _width, _y + 30], 12);
+}
+
+function fortress_panel(_view, _x, _y, _width) {
+    if (_view.entrance_sequence || _view.exit_sequence) return;
+    var _world = _view.planet_data;
+    if (_world.planet != obj_controller.selecting_planet || _world.system != obj_star_select.target) return;
+    if (!struct_exists(_view, "fortress_choice")) {
+        _view.fortress_choice = -1;
+        _view.fortress_note = "";
+        _view.fortress_seat = fortress_other_seat(_world);
+    }
+    var _keep = fortress_site(_world);
+    var _gold = make_color_rgb(235, 198, 126);
+    var _pale = make_color_rgb(178, 206, 207);
+    var _w = _width - 40;
+    var _left = _x + 20;
+    var _plans = fortress_plans();
+    var _job = obj_ini.fortress_project;
+    var _req = obj_controller.requisition;
+    draw_set_halign(fa_left);
+    draw_set_font(cjk_font(fnt_40k_14b));
+    field_text(_left + 65, _y + 15, is_struct(_keep) ? _keep.name : "Fortress Monastery", _w - 208, _gold, 1.2);
+    field_text(_left + _w - 135, _y + 16, string(_req) + " req", 135, c_white);
+    var _where = _world.system.name + " " + scr_roman(_world.planet);
+    field_text(_left, _y + 52, _where + "    /    " + string(_world.player_forces) + " deployed    /    Fortification " + string(_world.fortification_level) + "/6", _w, _pale);
+    if (is_struct(_job)) {
+        var _plan = _plans[_job.kind];
+        field_text(_left, _y + 96, _plan.label + "    /    " + _job.star + " " + scr_roman(_job.planet), _w, _gold, 1.12);
+        var _done = _job.duration - _job.remaining;
+        field_box(_left, _y + 132, _w, 8, c_dkgray);
+        field_box(_left, _y + 132, _w * _done / _job.duration, 8, _gold);
+        field_text(_left, _y + 154, string(_job.remaining) + " turns remaining    /    " + string(_job.paid) + " req committed", _w, c_white);
+        field_text(_left, _y + 190, _job.pause == "" ? "Construction underway" : "Paused    " + _job.pause, _w, _pale);
+        field_text(_left, _y + 222, _plan.effect, _w, c_gray);
+        var _cancel = _view.fortress_choice == -2;
+        var _refund = floor(_job.paid * _job.remaining / _job.duration);
+        if (fortress_button(_left, _y + 278, _w - 105, (_cancel ? "Confirm cancellation" : "Cancel project") + "   /   +" + string(_refund) + " req", true)) {
+            if (_cancel) {
+                fortress_cancel(_job);
+                _view.fortress_choice = -1;
+            } else _view.fortress_choice = -2;
+        }
+        if (_cancel && fortress_button(_left + _w - 95, _y + 278, 95, "Keep", true)) _view.fortress_choice = -1;
+        return;
+    }
+    var _found = !is_struct(_keep);
+    var _repair = !_found && (!_keep.player_controlled() || _world.current_owner != eFACTION.PLAYER);
+    if (_found || _repair) {
+        var _kind = _found ? 0 : 1;
+        var _plan = _plans[_kind];
+        var _why = fortress_blocker(_world, _keep, _kind);
+        if (_view.fortress_seat != "") _why = "Active Chapter seat    /    " + _view.fortress_seat;
+        field_text(_left, _y + 94, _plan.label + "    /    " + string(_plan.cost) + " req    /    " + string(_plan.turns) + " turns", _w, _gold);
+        field_text(_left, _y + 128, _plan.effect, _w, c_white);
+        field_text(_left, _y + 160, "Keep a landing force here until work is complete.", _w, _pale);
+        field_text(_left, _y + 190, "Trade and home recalls will use this system.", _w, _pale);
+        if (_why == "" && _req < _plan.cost) _why = "Insufficient requisition.";
+        field_text(_left, _y + 232, _why == "" ? "Ready for construction" : _why, _w, _gold);
+        var _confirm = _view.fortress_choice == _kind;
+        if (fortress_button(_left, _y + 274, _w, _confirm ? "Confirm Chapter seat at " + _where : _plan.label, _why == "")) {
+            if (_confirm) {
+                _view.fortress_note = fortress_start(_world, _kind);
+                _view.fortress_choice = -1;
+            } else _view.fortress_choice = _kind;
+        }
+        field_text(_left, _y + 311, _view.fortress_note, _w, c_gray);
+        return;
+    }
+    var _summary = fortress_available(_world, _keep) ? _keep.last_service : "Under siege    /    Services suspended";
+    if (_summary == "") _summary = "Chapter seat    /    Select a facility to inspect it.";
+    field_text(_left, _y + 79, _summary, _w, c_gray);
+    for (var i = 2; i < array_length(_plans); i++) {
+        var _plan = _plans[i];
+        var _col = (i - 2) % 2;
+        var _row = floor((i - 2) / 2);
+        var _label = _plan.label + (_keep[$ _plan.key] ? "   /   Built" : "   /   " + string(_plan.cost));
+        if (fortress_button(_left + _col * (_w / 2 + 4), _y + 112 + 37 * _row, _w / 2 - 4, _label, true)) {
+            _view.fortress_choice = i;
+            _view.fortress_note = "";
+        }
+    }
+    var _kind = _view.fortress_choice;
+    if (_kind >= 2) {
+        var _plan = _plans[_kind];
+        var _why = fortress_blocker(_world, _keep, _kind);
+        field_text(_left, _y + 234, _plan.effect, _w, _gold);
+        if (_why == "" && _req < _plan.cost) _why = "Insufficient requisition.";
+        var _build = "Build " + _plan.label + "   /   " + string(_plan.cost) + " req   /   " + (_plan.turns ? string(_plan.turns) + " turns" : "Immediate");
+        if (fortress_button(_left, _y + 271, _w, _why == "" ? _build : _why, _why == "")) {
+            _view.fortress_note = fortress_start(_world, _kind);
+            _view.fortress_choice = -1;
+        }
+    } else {
+        field_text(_left, _y + 237, "Lasers " + string(_world.defence_lasers) + "    /    Missiles " + string(_world.defence_silos)
+            + "    /    Defences " + string(_world.ground_defences), _w, _pale);
+    }
+    field_text(_left, _y + 310, _view.fortress_note, _w, c_gray);
 }

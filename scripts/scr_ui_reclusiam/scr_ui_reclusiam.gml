@@ -78,59 +78,67 @@ function scr_ui_reclusiam() {
     }
 
     draw_set_font(cjk_font(fnt_40k_30b));
-    draw_set_halign(fa_center);
-    draw_text_transformed(xx + 1262, yy + 70, localize("Penitorium"), 0.6, 0.6, 0);
+    draw_set_halign(fa_left);
+    if (!struct_exists(reclusiam_vars, "ministry")) reclusiam_vars.ministry = false;
+    if (chapel_button(xx + 955, yy + 70, reclusiam_vars.ministry ? "Penitorium" : "Ministry", 145)) {
+        reclusiam_vars.ministry = !reclusiam_vars.ministry;
+        reclusiam_vars.roll = chapel_roll();
+    }
+    if (reclusiam_vars.ministry) {
+        chapel_panel(xx + 965, yy + 110, reclusiam_vars.roll);
+    } else {
+        draw_set_font(cjk_font(fnt_40k_30b));
+        draw_set_halign(fa_center);
+        draw_text_transformed(xx + 1262, yy + 70, localize("Penitorium"), 0.6, 0.6, 0);
 
-    if (penitorium > 0) {
-        draw_set_font(cjk_font(fnt_40k_14));
-        draw_set_halign(fa_left);
+        if (penitorium > 0) {
+            draw_set_font(cjk_font(fnt_40k_14));
+            draw_set_halign(fa_left);
 
-        var _stop = min(35, penitorium);
-        for (var qp = 0; qp < _stop; qp++) {
-            var _unit = jailed_marines[qp];
-            var r_eta = "";
-            if (_unit.corruption > 0) {
-                r_eta = string(round((_unit.corruption * _unit.corruption) / 50));
-                if (_unit.corruption >= 90) {
-                    r_eta = localize("Never");
+            var _stop = min(35, penitorium);
+            for (var qp = 0; qp < _stop; qp++) {
+                var _unit = jailed_marines[qp];
+                var r_eta = "";
+                if (_unit.corruption > 0) {
+                    r_eta = string(round((_unit.corruption * _unit.corruption) / 50));
+                    if (_unit.corruption >= 90) {
+                        r_eta = localize("Never");
+                    }
+                } else if (_unit.corruption <= 0) {
+                    r_eta = "0";
                 }
-            } else if (_unit.corruption <= 0) {
-                r_eta = "0";
-            }
-            var _y = 100 + (qp * 20);
-            draw_rectangle(xx + 947, yy + _y, xx + 1577, yy + _y, 1);
-            draw_text(xx + 950, yy + _y, localized_name_role(_unit));
-            draw_text(xx + 1200, yy + _y, localize("ETA: {0}", [r_eta]));
-            var _delete_entry = false;
-            var _execute_button = draw_unit_buttons([xx + 1432, yy + _y], "[Execute]", [0.6, 0.6], c_red);
-            if (point_and_click(_execute_button)) {
-                if (_unit.role() == obj_ini.player_role_data[eROLE.CHAPTERMASTER].role) {
-                    alarm[7] = 5;
-                    global.defeat = 3;
+                var _y = 100 + (qp * 20);
+                draw_rectangle(xx + 947, yy + _y, xx + 1577, yy + _y, 1);
+                draw_text(xx + 950, yy + _y, localized_name_role(_unit));
+                draw_text(xx + 1200, yy + _y, localize("ETA: {0}", [r_eta]));
+                var _delete_entry = false;
+                var _execute_button = draw_unit_buttons([xx + 1432, yy + _y], "[Execute]", [0.6, 0.6], c_red);
+                if (point_and_click(_execute_button)) {
+                    if (_unit.role() == obj_ini.player_role_data[eROLE.CHAPTERMASTER].role) {
+                        alarm[7] = 5;
+                        global.defeat = 3;
+                    }
+                    _unit.kill();
+                    _delete_entry = true;
                 }
-                _unit.kill();
-                _delete_entry = true;
-            }
 
-            var _release_button = draw_unit_buttons([_execute_button[2], _execute_button[1]], "[Release]", [0.6, 0.6], CM_GREEN_COLOR);
+                var _release_button = draw_unit_buttons([_execute_button[2], _execute_button[1]], "[Release]", [0.6, 0.6], CM_GREEN_COLOR);
 
-            if (point_and_click(_release_button)) {
-                _unit.god_status -= 10;
-                _delete_entry = true;
-            }
-            if (_delete_entry) {
-                array_delete(jailed_marines, qp, 1);
-                qp--;
-                _stop--;
+                if (point_and_click(_release_button)) {
+                    _unit.god_status -= 10;
+                    _delete_entry = true;
+                }
+                if (_delete_entry) {
+                    array_delete(jailed_marines, qp, 1);
+                    qp--;
+                    _stop--;
+                }
             }
         }
     }
     draw_set_font(cjk_font(fnt_40k_14));
-
-    draw_set_font(cjk_font(fnt_40k_14));
     draw_set_alpha(1);
     draw_set_color(c_gray);
-
     if (menu_adept == 1) {
         blurp = localize("Your Chapter contains {0} {1}s.##", [_chap_count, localize(_chap_role)]);
         if (!scr_has_adv_any(["Tech-Cult Religion", "Spiritual Healers"])) {
@@ -330,4 +338,113 @@ function scr_ui_reclusiam() {
 
     draw_set_alpha(1);
     draw_set_font(cjk_font(fnt_40k_14));
+}
+
+function chapel_reading(_p) {
+    return "Resolve " + string(_p.resolve) + "   /   Zeal " + string(_p.zeal) + "   /   Discipline " + string(_p.discipline);
+}
+
+function chapel_button(_x, _y, _label, _w) {
+    draw_set_font(cjk_font(fnt_40k_14b));
+    var _hot = scr_hit(_x, _y, _x + _w, _y + 30);
+    field_box(_x, _y, _w, 30, _hot ? make_color_rgb(91, 69, 37) : make_color_rgb(32, 39, 43));
+    field_box(_x, _y, _w, 30, c_gray, true);
+    field_text(_x + 8, _y + 4, _label, _w - 16, _hot ? c_white : make_color_rgb(227, 193, 126));
+    return point_and_click([_x, _y, _x + _w, _y + 30], 10);
+}
+
+function chapel_roll() {
+    var _r = {priests:[], concerns:[], pupils:[], tab:0, page:0, selected:0, count:0, total:0, deputy:"Vacant", turn:obj_controller.turn};
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var i = 0; i < company_length(_co); i++) {
+            var _u = fetch_unit([_co, i]);
+            if (!is_struct(_u) || _u.base_group != "astartes" || _u.allegiance != global.chapter_name || _u.hp() <= 0) continue;
+            var _p = chapel_state(_u);
+            _r.count++;
+            _r.total += _p.resolve;
+            if (chapel_priest(_u)) {
+                array_push(_r.priests, {unit: _u, officer: _p.captain != "" ? fetch_unit_uid(_p.captain) : undefined});
+                if (_u.uid == obj_ini.chapel_deputy) _r.deputy = _u.name();
+            }
+            if (_u.has_role(eROLE.CHAPLAINASPIRANT) || _p.calling == "Aspires to the Reclusiam") {
+                array_push(_r.pupils, _u.name_role() + "   /   " + (_u.has_role(eROLE.CHAPLAINASPIRANT)
+                    ? "Lessons " + string(_p.taught) + "/12   " + _p.mentor : _p.calling));
+            }
+            var _why = "";
+            if (_p.resolve < 45) _why += "  Shaken";
+            if (_p.zeal >= 85) _why += "  Zealous";
+            if (_p.discipline < 40) _why += "  Unruly";
+            if (_p.grief != "") _why += "  Grieving";
+            if (_p.dispute != "") _why += "  Dispute";
+            if (_u.corruption > 0) _why += "  Corruption " + string(_u.corruption);
+            if (_why != "") array_push(_r.concerns, "Co " + string(_co) + "  " + _u.name_role() + _why);
+        }
+    }
+    return _r;
+}
+
+function chapel_panel(_x, _y, _r) {
+    if (!is_struct(_r) || _r.turn != obj_controller.turn) {
+        _r = chapel_roll();
+        reclusiam_vars.roll = _r;
+    }
+    var _ink = make_color_rgb(231, 196, 130);
+    draw_set_halign(fa_left);
+    field_text(_x + 158, _y - 36, "RECLUSIAM    /    " + chapel_rite(), 432, _ink);
+    field_text(_x, _y, "Mean resolve " + string(round(_r.total / max(1, _r.count))) + "    /    " + string(array_length(_r.concerns))
+        + " at risk    /    Deputy " + _r.deputy, 590, c_white);
+    var _n = array_length(_r.priests);
+    if (_n > 0) {
+        if (chapel_button(_x, _y + 39, "<", 38)) _r.selected = (_r.selected + _n - 1) % _n;
+        if (chapel_button(_x + 550, _y + 39, ">", 38)) _r.selected = (_r.selected + 1) % _n;
+        var _u = _r.priests[_r.selected].unit;
+        var _p = chapel_state(_u);
+        field_text(_x + 50, _y + 43, string(_r.selected + 1) + "/" + string(_n) + "   " + _u.name_role(), 492, _ink);
+        var _loc = _u.marine_location();
+        field_text(_x, _y + 80, string(_loc[2]) + "   /   " + string(_p.sessions) + " services   /   " + chapel_reading(_p), 590, c_white);
+        var _duties = chapel_duties();
+        if (chapel_button(_x, _y + 115, "Duty   " + _duties[_p.duty], 208)) _p.duty = (_p.duty + 1) % array_length(_duties);
+        if (chapel_button(_x + 218, _y + 115, _p.company < 0 ? "All companies" : "Company " + string(_p.company), 172)) {
+            _p.company++;
+            if (_p.company > obj_ini.companies) _p.company = -1;
+        }
+        if (!_u.has_role(eROLE.MASTERCHAPLAIN) && chapel_button(_x + 400, _y + 115,
+            obj_ini.chapel_deputy == _u.uid ? "Stand down" : "Name deputy", 188)) {
+            obj_ini.chapel_deputy = obj_ini.chapel_deputy == _u.uid ? "" : _u.uid;
+            _r.deputy = obj_ini.chapel_deputy == "" ? "Vacant" : _u.name();
+            chapel_log("Deputy of the Reclusiam / " + _r.deputy);
+        }
+        var _help = ["Watch chooses the most pressing local need.", "Restore resolve and advise officers.", "Settle quarrels and restore cohesion.",
+            "Hold a vigil for a grieving brother.", "Reduce corruption and temper excessive zeal.", "Train a brother and kindle zeal.",
+            "Teach local Chaplain aspirants during recruitment.", chapel_rite()];
+        field_text(_x, _y + 163, _help[_p.duty], 590, _ink);
+        var _status = "Same fleet or planet only. A deputy extends wards during vacancies.";
+        if (_p.captain != "") {
+            var _officer = _r.priests[_r.selected].officer;
+            if (is_struct(_officer)) _status = "Trust   " + _officer.name_role() + "   " + string(_p.trust) + "/5   /   Same fleet or planet only";
+        }
+        field_text(_x, _y + 193, _status, 590, c_gray);
+    } else {
+        field_text(_x, _y + 68, "No Chaplains in service. Check specialist recruitment.", 590, c_gray);
+    }
+    var _tabs = ["Ministry", "At risk", "Honours", "Aspirants"];
+    for (var i = 0; i < 4; i++) {
+        if (chapel_button(_x + i * 149, _y + 236, (_r.tab == i ? "> " : "") + _tabs[i], 140)) {
+            _r.tab = i;
+            _r.page = 0;
+        }
+    }
+    var _lists = [obj_ini.chapel_logbook, _r.concerns, obj_ini.chapel_honours, _r.pupils];
+    var _items = _lists[_r.tab];
+    var _pages = max(1, ceil(array_length(_items) / 9));
+    _r.page = min(_pages - 1, _r.page);
+    if (!array_length(_items)) field_text(_x, _y + 293, "No entries recorded.", 590, c_gray);
+    for (var i = 0; i < 9; i++) {
+        var _idx = _r.page * 9 + i;
+        if (_idx >= array_length(_items)) break;
+        field_text(_x, _y + 284 + 38 * i, _items[_idx], 590, i % 2 ? c_gray : c_white);
+    }
+    if (chapel_button(_x, _y + 642, "Previous", 128)) _r.page = max(0, _r.page - 1);
+    if (chapel_button(_x + 460, _y + 642, "Next", 128)) _r.page = min(_pages - 1, _r.page + 1);
+    field_text(_x + 255, _y + 645, string(_r.page + 1) + " / " + string(_pages), 170, c_gray);
 }

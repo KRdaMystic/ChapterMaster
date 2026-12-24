@@ -77,4 +77,6 @@ with (obj_p_fleet) {
         voyage_reset(id);
     }
 }
+fortress_turn();
+chapel_turn();
 squad_cohesion_turn();

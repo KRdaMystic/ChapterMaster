@@ -40,6 +40,11 @@ function PlayerUpgrade (_feature_type = eP_FEATURES.SECRET_BASE, _other_data = {
 
 function FortressMonastery (_feature_type = eP_FEATURES.MONASTERY, _other_data = {}): PlayerUpgrade(_feature_type, _other_data) constructor {
     planet_display = "Fortress Monastery";
+    bastion = false;
+    infirmary = false;
+    drill_hall = false;
+    screening = false;
+    last_service = "";
     player_hidden = 0;
     forge = 0;
     inquis_hidden = 0;
@@ -728,4 +733,220 @@ function scr_secret_lair_view() {
     obj_temp_build.back_button.draw();
 
     pop_draw_return_values();
+}
+
+// One construction queue per Chapter. Save only the system name and planet number.
+function fortress_site(_world) {
+    var _sites = _world.get_features(eP_FEATURES.MONASTERY);
+    return array_length(_sites) ? _sites[0] : undefined;
+}
+
+function fortress_available(_world, _keep) {
+    return _keep.player_controlled() && _world.current_owner == eFACTION.PLAYER
+        && !_world.has_enemy_force() && _world.deamons <= 0;
+}
+
+function fortress_plans() {
+    return [
+        {label:"Found monastery", cost:1500, turns:6, key:"", effect:"Establish Chapter rule and a permanent homeworld."},
+        {label:"Restore monastery", cost:600, turns:3, key:"", effect:"Reopen the seat of the Chapter and its surviving facilities."},
+        {label:"Chapter Forge", cost:500, turns:0, key:"forge", effect:"Opens the existing Techmarine workshop."},
+        {label:"Bastion", cost:750, turns:3, key:"bastion", effect:"+1 fortification, 4 lasers, 50 missiles and 40 defences."},
+        {label:"Infirmary", cost:500, turns:2, key:"infirmary", effect:"Wounded Marines here recover 5 extra HP per turn."},
+        {label:"Drill hall", cost:400, turns:2, key:"drill_hall", effect:"Local squads below 80 gain 1 cohesion every third turn."},
+        {label:"Screening labs", cost:650, turns:3, key:"screening", effect:"+20% recruit chance here with Apothecary support."}
+    ];
+}
+
+function fortress_blocker(_world, _keep, _kind) {
+    if (_world.is_hulk || _world.is_craftworld) return "A permanent planetary site is required.";
+    if (_world.has_enemy_force() || _world.deamons > 0) return "Clear hostile forces before construction can proceed.";
+    if (_kind <= 1) {
+        if (obj_ini.fleet_type == ePLAYER_BASE.PENITENT && obj_controller.penitent > 0) return "Complete the penitent crusade first.";
+        if ((_kind == 0) == is_struct(_keep)) return "The construction site has changed.";
+        if (_kind == 0 && _world.planet_type == "Dead") return "Choose a living world.";
+        if (_world.current_owner != eFACTION.PLAYER) {
+            if (_world.current_owner != eFACTION.IMPERIUM || _world.at_war()) return "Secure Chapter or friendly Imperial control.";
+            if (_kind == 0 && !_world.has_feature(eP_FEATURES.RECRUITING_WORLD) && _world.player_disposition < 100) {
+                return "Requires recruiting rights or 100 local disposition.";
+            }
+        }
+        if (_world.player_forces <= 0) return "Land a Chapter force here and keep it on site.";
+    } else {
+        if (!is_struct(_keep) || !fortress_available(_world, _keep)) return "A functioning Chapter monastery is required.";
+        var _plan = fortress_plans()[_kind];
+        if (_keep[$ _plan.key]) return "Already built.";
+        if (_kind == 6 && !_world.has_feature(eP_FEATURES.RECRUITING_WORLD)) return "Requires recruiting rights on this planet.";
+    }
+    return "";
+}
+
+// A damaged site may be restored or superseded. Never activate two seats.
+function fortress_other_seat(_world) {
+    var _found = "";
+    with (obj_star) {
+        for (var i = 1; i <= planets; i++) {
+            if (id == _world.system && i == _world.planet) continue;
+            if (!planet_feature_bool(p_feature[i], eP_FEATURES.MONASTERY)) continue;
+            var _site = fortress_site(get_planet_data(i));
+            if (is_struct(_site) && _site.player_controlled()) {
+                _found = name + " " + scr_roman(i);
+                break;
+            }
+        }
+    }
+    return _found;
+}
+
+function fortress_notice(_job, _text) {
+    scr_event_log("", _job.star + " " + scr_roman(_job.planet) + " | " + fortress_plans()[_job.kind].label + " | " + _text, _job.star);
+}
+
+function fortress_start(_world, _kind) {
+    if (is_struct(obj_ini.fortress_project)) return "Another project is underway.";
+    var _keep = fortress_site(_world);
+    var _why = fortress_blocker(_world, _keep, _kind);
+    if (_why != "") return _why;
+    if (_kind <= 1) {
+        if (_kind == 1 && _keep.player_controlled() && _world.current_owner == eFACTION.PLAYER) return "Already operational.";
+        var _seat = fortress_other_seat(_world);
+        if (_seat != "") return "Your Chapter is already based at " + _seat + ".";
+    }
+    var _plan = fortress_plans()[_kind];
+    if (obj_controller.requisition < _plan.cost) return "Insufficient requisition.";
+    obj_controller.requisition -= _plan.cost;
+    if (_kind == 2) {
+        _keep.forge_data = new PlayerForge();
+        _keep.forge = 1;
+        return "Open Chapter Forge in the planet's feature list.";
+    }
+    obj_ini.fortress_project = {star:_world.system.name, planet:_world.planet, kind:_kind,
+        remaining:_plan.turns, paid:_plan.cost, duration:_plan.turns, pause:""};
+    fortress_notice(obj_ini.fortress_project, "Work started.");
+    return "";
+}
+
+function fortress_cancel(_job) {
+    if (!is_struct(_job) || obj_ini.fortress_project != _job) return;
+    var _refund = floor(_job.paid * _job.remaining / _job.duration);
+    obj_controller.requisition += _refund;
+    obj_ini.fortress_project = 0;
+    fortress_notice(_job, "Cancelled. Refunded " + string(_refund) + " requisition.");
+}
+
+function fortress_finish(_world, _job) {
+    var _star = _world.system;
+    var _p = _world.planet;
+    var _keep = fortress_site(_world);
+    if (_job.kind <= 1) {
+        if (_job.kind == 0) {
+            _keep = _world.add_feature(eP_FEATURES.MONASTERY);
+            _star.p_lasers[_p] = max(8, _star.p_lasers[_p]);
+            _star.p_silo[_p] = max(100, _star.p_silo[_p]);
+            _star.p_defenses[_p] = max(75, _star.p_defenses[_p]);
+        }
+        _keep.status = ePLAYERFEATURESTATUS.UNCONTESTED;
+        _world.set_new_owner(eFACTION.PLAYER);
+        _star.p_first[_p] = eFACTION.PLAYER;
+        _star.owner = eFACTION.PLAYER;
+        obj_ini.home_name = _star.name;
+        obj_ini.home_planet = _p;
+        obj_ini.home_type = _world.planet_type;
+        obj_ini.fleet_type = ePLAYER_BASE.HOME_WORLD;
+        obj_controller.fleet_type = "Homeworld";
+        obj_controller.home_name = _star.name;
+        obj_controller.home_type = _world.planet_type;
+        obj_ini.sector_handler.player_base_location(false);
+        obj_ini.sector_handler.refresh_helpful_places();
+    } else {
+        var _plan = fortress_plans()[_job.kind];
+        _keep[$ _plan.key] = true;
+        if (_job.kind == 3) {
+            _world.set_fortification_level(_world.fortification_level + 1);
+            _star.p_lasers[_p] += 4;
+            _star.p_silo[_p] += 50;
+            _star.p_defenses[_p] += 40;
+        }
+    }
+    _world.refresh_data();
+    obj_ini.fortress_project = 0;
+    fortress_notice(_job, "Completed at " + _keep.name + ".");
+}
+
+function fortress_progress() {
+    var _job = obj_ini.fortress_project;
+    if (!is_struct(_job)) return;
+    var _star = find_star_by_name(_job.star);
+    if (!instance_exists(_star) || _job.planet > _star.planets) {
+        fortress_cancel(_job);
+        return;
+    }
+    var _world = _star.get_planet_data(_job.planet);
+    var _keep = fortress_site(_world);
+    // A raid can disable the very seat needed to build an upgrade.
+    // Free the queue so the player can restore it, retaining unspent funds.
+    if (_job.kind > 1 && (!is_struct(_keep) || !_keep.player_controlled())) {
+        fortress_cancel(_job);
+        return;
+    }
+    var _why = fortress_blocker(_world, _keep, _job.kind);
+    if (_job.kind <= 1 && _why == "" && _job.remaining == 1 && fortress_other_seat(_world) != "") {
+        _why = "Another monastery is operational.";
+    }
+    if (_why != _job.pause) {
+        _job.pause = _why;
+        fortress_notice(_job, _why == "" ? "Work resumed." : "Paused. " + _why);
+    }
+    if (_why != "") return;
+    _job.remaining--;
+    if (_job.remaining == 0) fortress_finish(_world, _job);
+}
+
+function fortress_turn() {
+    fortress_progress();
+    if (obj_ini.fleet_type != ePLAYER_BASE.HOME_WORLD) return;
+    var _handler = obj_ini.sector_handler;
+    var _star = _handler.player_base_location();
+    if (!instance_exists(_star) || _handler.player_base_planet <= 0) return;
+    var _world = _star.get_planet_data(_handler.player_base_planet);
+    var _keep = fortress_site(_world);
+    if (!is_struct(_keep) || !fortress_available(_world, _keep)) return;
+    if (!_keep.infirmary && !_keep.drill_hall) return;
+    var _healed = 0;
+    var _drills = 0;
+    var _pairs = {};
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var i = 0; i < company_length(_co); i++) {
+            var _u = fetch_unit([_co, i]);
+            if (!is_struct(_u) || _u.base_group != "astartes" || _u.allegiance != global.chapter_name
+                || _u.planet_location != _world.planet || _u.hp() <= 0 || _u.in_jail()) continue;
+            if (_u.location_string != _star.name && _u.location_string != "home") continue;
+            if (_keep.infirmary && _u.hp() < _u.max_health() && !_u.has_role(eROLE.DREADNOUGHT)) {
+                _u.add_or_sub_health(5);
+                _healed++;
+            }
+            if (!_keep.drill_hall || obj_controller.turn % 3 != 0 || _u.squad == "none" || !marine_can_relax(_u)) continue;
+            if (!struct_exists(_pairs, _u.squad)) _pairs[$ _u.squad] = 0;
+            _pairs[$ _u.squad]++;
+            if (_pairs[$ _u.squad] != 2) continue;
+            var _sq = fetch_squad(_u.squad);
+            if (is_struct(_sq) && _sq.cohesion < 80) {
+                squad_cohesion_change(_sq, 1, "Practised formation drills at " + _keep.name + ".");
+                _drills++;
+            }
+        }
+    }
+    _keep.last_service = "Last turn    " + string(_healed) + " treated    /    " + string(_drills) + " squads drilled";
+}
+
+// Planet indices start at one. Ignore ruined sites left behind after relocation.
+function fortress_lasers(_star) {
+    if (!instance_exists(_star) || !variable_instance_exists(_star, "p_lasers")) return 0;
+    for (var i = 1; i <= _star.planets; i++) {
+        if (_star.p_owner[i] != eFACTION.PLAYER || _star.p_lasers[i] <= 0) continue;
+        if (!planet_feature_bool(_star.p_feature[i], eP_FEATURES.MONASTERY)) continue;
+        var _keep = fortress_site(_star.get_planet_data(i));
+        if (is_struct(_keep) && _keep.player_controlled()) return _star.p_lasers[i];
+    }
+    return 0;
 }

@@ -37,6 +37,10 @@ try {
                     _r_roll -= 350;
                 }
 
+                if (_r_roll <= 4 && is_struct(unit_struct[raar])) {
+                    var _faith = chapel_state(unit_struct[raar]);
+                    if (_faith.ward >= obj_controller.turn && irandom(1) == 0) continue;
+                }
                 if ((marine_dead[raar] == 0) && (marine_type[raar] != "Death Company") && (marine_type[raar] != obj_ini.player_role_data[eROLE.CHAPTERMASTER].role) && (_r_roll <= 4)) {
                     r_lost += 1;
                     marine_type[raar] = "Death Company";

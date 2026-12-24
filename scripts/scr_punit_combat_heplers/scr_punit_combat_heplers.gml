@@ -366,6 +366,8 @@ function field_distance(_a, _b) {
 }
 
 function field_team(_t, _n) {
+    _t.litany = 1;
+    _t.chanted = -1;
     _t.cell = (_n mod 8) * 12 + (floor(_n / 8) mod 3);
     _t.rider = -1;
     _t.aboard = -1;
@@ -625,6 +627,11 @@ function field_attack(_b, _t, _e) {
     var _mod = _flank ? 1.5 : (field_cover(_b, _e.cell) && !_close ? 0.65 : 1);
     var _charge = _close && _t.entry == "Bike" && _t.travelled >= 3;
     if (_charge) _mod *= 1.25;
+    var _prayer = field_prayer(_b, _t, true);
+    if (_prayer == 1 && _close) _mod *= 1.18;
+    if (_prayer == 2 && _close && _t.moved) _mod *= 1.28;
+    if (_prayer == 5 && field_mourns(_b, _t)) _mod *= 1.22;
+    if (_prayer == 6) _mod *= is_struct(_t.preacher) ? 1.20 : 1.08;
     if (_close && _t.shock > 0) _mod *= 1 + 0.6 * _t.shock / max(1, _t.alive);
     if (field_friend(_b, 29) >= 0) _mod += 0.1;
     if (field_friend(_b, 66) >= 0) _mod += 0.1;
@@ -742,7 +749,13 @@ function field_return_fire(_b, _e, _t) {
             field_note(_b, _r.tag + " caught in the wreck. Survivors: " + string(_r.alive));
         }
     } else {
-        field_injury(_t, _hit);
+        var _prayer = field_prayer(_b, _t, false);
+        if (_prayer == 3) {
+            var _kind = string_lower(_e.title);
+            _hit *= (enemy == eFACTION.CHAOS || string_count("daemon", _kind) || string_count("psyk", _kind)) ? 0.65 : 0.92;
+        }
+        if (_prayer == 4 && (_t.crippled || _t.fallen)) _hit *= 0.70;
+        field_injury(_t, max(1, round(_hit * _t.exposure)));
     }
     field_note(_b, _e.title + " hit " + _t.tag + " for " + string(_before - _t.hp) + (_t.hp <= 0 ? "  /  Lost" : ""));
 }
@@ -862,6 +875,13 @@ function field_mouse_cell(_mx, _my) {
 function field_input(_b) {
     if (_b.over || instance_exists(obj_popup)) return;
     if (mouse_check_button_pressed(mb_right) || keyboard_check_pressed(vk_escape)) _b.mode = 0;
+    if (keyboard_check_pressed(ord("L"))) {
+        var _t = _b.line[_b.active];
+        if (!_t.vehicle && is_struct(_t.preacher) && _t.aboard < 0 && _t.chanted != _b.cycle && !_t.fired) {
+            _t.litany = 1 + (_t.litany % 6);
+            field_note(_b, _t.tag + " / " + chapel_litanies()[_t.litany]);
+        }
+    }
     if (keyboard_check_pressed(vk_tab)) field_next(_b, false);
     if (keyboard_check_pressed(vk_space)) {
         field_enemy_turn(_b);
@@ -1033,6 +1053,13 @@ function field_draw(_b) {
         }
     }
     field_text(24, 838, _inspect, 1120, _gold);
+    var _prayer = field_prayer(_b, _t, false);
+    if (_prayer) {
+        var _effects = ["", "+18% melee", "+28% moving into melee", "Reduced damage, strongest against Chaos and psykers",
+            "-30% damage to wounded formations", "+22% attack near fallen brothers", "Leader +20% attack, others +8%"];
+        var _keyhint = is_struct(_t.preacher) ? (_t.chanted == _b.cycle || _t.fired ? "Locked this round" : "L to cycle") : "In range";
+        field_text(24, 868, _keyhint + "   /   " + chapel_litanies()[_prayer] + "   /   " + _effects[_prayer] + "   /   3 sectors", 1120, _blue);
+    }
     field_text(1180, 18, "ACTIVE FORMATION   /   " + _t.tag, 390, _blue);
     field_text(1180, 56, _t.title, 390, c_white, 1.24);
     var _detail = _t.vehicle ? "Seats " + string(_t.seats) : string(_t.alive) + " troops   /   Load " + string(_t.bulk);
@@ -1088,4 +1115,31 @@ function field_draw(_b) {
     draw_set_alpha(_oldalpha);
     draw_set_color(_oldcol);
     draw_set_font(_oldfont);
+}
+
+function field_prayer(_b, _t, _commit) {
+    if (_t.vehicle || _t.aboard >= 0 || _t.hp <= 0) return 0;
+    var _nearest = 4;
+    var _source = undefined;
+    for (var i = 0; i < array_length(_b.line); i++) {
+        var _a = _b.line[i];
+        if (_a.vehicle || _a.hp <= 0 || _a.aboard >= 0 || !is_struct(_a.preacher)) continue;
+        var _d = field_distance(_a.cell, _t.cell);
+        if (_d < _nearest || _a == _t) {
+            _source = _a;
+            _nearest = _d;
+            if (_a == _t) break;
+        }
+    }
+    if (!is_struct(_source)) return 0;
+    if (_commit) _source.chanted = _b.cycle;
+    return _source.litany;
+}
+
+function field_mourns(_b, _t) {
+    for (var i = 0; i < array_length(_b.line); i++) {
+        var _a = _b.line[i];
+        if (!_a.vehicle && _a.fallen && field_distance(_t.cell, _a.cell) <= 3) return true;
+    }
+    return false;
 }

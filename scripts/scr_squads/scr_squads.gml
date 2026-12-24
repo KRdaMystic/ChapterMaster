@@ -1188,7 +1188,7 @@ function set_member_loc(loc_data) {
 //TODO coalece lots of these functions to make make a company object
 //maybe then we can have more than 10 companies 
 
-// Squad cohesion affects small assignments only.
+// Shared cohesion tiers for assignments and battle groups.
 function squad_cohesion_tier(_score) {
     if (_score >= 95) return 5;
     if (_score >= 80) return 4;
@@ -1323,9 +1323,12 @@ function marine_solo_downtime(_unit) {
             _practice = true;
             break;
         case "prayer":
+            chapel_change(chapel_state(_unit), 2, 1, 0);
             _text = "Recited the litanies of duty.";
             break;
         case "meditate":
+            var _mind = chapel_state(_unit);
+            chapel_change(_mind, _mind.resolve < 60 ? 1 : 0, _mind.zeal > 65 ? -2 : 0, _mind.discipline < 60 ? 1 : 0);
             _text = "Meditated in silence before the next watch.";
             break;
     }
@@ -1383,6 +1386,9 @@ function squad_cohesion_downtime(_sq) {
     var _before = _sq.cohesion;
     var _roll = irandom(99);
     if (_roll < (_sq.cohesion < 40 ? 20 : 8)) {
+        var _cross = chapel_state(_first);
+        _cross.dispute = _second.name();
+        chapel_change(_cross, -4, 4, -5);
         squad_cohesion_change(_sq, -3, _pair + " quarrelled over sentry duties.");
     } else if (_roll >= 75 && abs(_first.experience - _second.experience) >= 15) {
         _mentored = true;
@@ -1416,4 +1422,272 @@ function squad_cohesion_downtime(_sq) {
     }
     marine_record_downtime(_first, _note, _practice);
     marine_record_downtime(_second, _note, _practice);
+}
+
+// Stored on the Marine, never store live fleet, squad or officer references.
+function chapel_state(_u) {
+    if (!struct_exists(_u, "spirit") || !is_struct(_u.spirit)) {
+        _u.spirit = {resolve:60, zeal:45, discipline:60, ward:-1, grief:"", dispute:"",
+            duty:0, company:-1, sessions:0, captain:"", trust:0, honours:0, calling:"", mentor:"", taught:0, last:-1};
+    }
+    return _u.spirit;
+}
+
+function chapel_priest(_u) {
+    return _u.has_role(eROLE.CHAPLAIN) || _u.has_role(eROLE.MASTERCHAPLAIN)
+        || (_u.has_role(eROLE.APOTHECARY) && scr_has_adv("Spiritual Healers"))
+        || (_u.has_role(eROLE.TECHMARINE) && scr_has_adv("Tech-Cult Religion"));
+}
+
+function chapel_change(_p, _resolve, _zeal, _discipline) {
+    _p.resolve = clamp(_p.resolve + _resolve, 0, 100);
+    _p.zeal = clamp(_p.zeal + _zeal, 0, 100);
+    _p.discipline = clamp(_p.discipline + _discipline, 0, 100);
+}
+
+function chapel_log(_text, _honour = false) {
+    var _book = _honour ? obj_ini.chapel_honours : obj_ini.chapel_logbook;
+    array_insert(_book, 0, "T" + string(obj_controller.turn) + "   " + _text);
+    if (array_length(_book) > 80) array_resize(_book, 80);
+    if (_honour) obj_ini.chapel_honours = _book;
+    else obj_ini.chapel_logbook = _book;
+}
+
+function chapel_loss(_u) {
+    if (_u.base_group != "astartes" || _u.allegiance != global.chapter_name) return;
+    if (_u.uid == obj_ini.chapel_deputy) obj_ini.chapel_deputy = "";
+    var _sq = _u.squad == "none" ? undefined : fetch_squad(_u.squad);
+    if (_u.in_jail()) {
+        chapel_log(_u.name_role() + " died in the Penitorium.");
+        return;
+    }
+    chapel_log(_u.name_role() + (is_struct(_sq) ? " of " + squad_identity(_sq) : "") + " fell in service.", true);
+    if (!is_struct(_sq)) return;
+    var _list = _sq.get_members();
+    for (var i = 0; i < array_length(_list); i++) {
+        var _other = _list[i];
+        if (!is_struct(_other) || _other.uid == _u.uid) continue;
+        var _p = chapel_state(_other);
+        _p.grief = _u.name();
+        chapel_change(_p, -9, 6, -2);
+    }
+}
+
+function chapel_duties() {
+    return ["Watch", "Counsel", "Reconciliation", "Remembrance", "Penance", "Martial rites", "Mentoring", "Chapter rite"];
+}
+
+function chapel_rite() {
+    if (string_lower(global.chapter_name) == "black templars") return "Crusader vow";
+    if (scr_has_disadv("Black Rage")) return "Vigil of the Thirst";
+    switch (obj_ini.progenitor) {
+        case ePROGENITOR.BLOOD_ANGELS: return "Vigil of the Thirst";
+        case ePROGENITOR.DARK_ANGELS: return "Interrogation";
+        case ePROGENITOR.SPACE_WOLVES: return "Wolf Priest's saga";
+        case ePROGENITOR.SALAMANDERS: return "Oath to shelter the weak";
+        case ePROGENITOR.IRON_HANDS: return "Flesh and machine";
+    }
+    return "Prayer of fortitude";
+}
+
+function chapel_place(_u, _fleets) {
+    if (_u.planet_location > 0) {
+        var _loc = _u.marine_location();
+        return "P" + string(_loc[1]) + "/" + string(_loc[2]);
+    }
+    var _ship = _u.ship_location;
+    if (_ship < 0 || _ship >= array_length(_fleets)) return "";
+    var _fleet = _fleets[_ship];
+    return instance_exists(_fleet) ? "F" + string(_fleet.id) : "S" + string(_ship);
+}
+
+function chapel_service(_priest, _list, _fleet, _master, _rite) {
+    var _orders = chapel_state(_priest);
+    var _tour = instance_exists(_fleet) ? _fleet.deployment : undefined;
+    var _target = undefined;
+    var _best = -1000;
+    var _action = 0;
+    for (var i = 0; i < array_length(_list); i++) {
+        var _u = _list[i];
+        if (_u.uid == _priest.uid || _u.downtime_turn == obj_controller.turn) continue;
+        if (_orders.company >= 0 && _orders.company != _u.company) continue;
+        var _p = chapel_state(_u);
+        var _leader = _u.has_role(eROLE.SERGEANT) || _u.has_role(eROLE.VETERANSERGEANT);
+        var _capt = is_struct(_tour) && _fleet.command_uid == _u.uid;
+        var _student = _u.has_role(eROLE.CHAPLAINASPIRANT);
+        var _need = _u.corruption > 0 || _p.zeal >= 85 || _p.discipline < 40;
+        var _task = _orders.duty;
+        if (!_task) {
+            if (_p.grief != "") _task = 3;
+            else if (_p.dispute != "") _task = 2;
+            else if (_rite == "Vigil of the Thirst" && (_u.has_role("Death Company") || _p.zeal >= 85) && _p.ward < obj_controller.turn) _task = 7;
+            else if (_need) _task = 4;
+            else if (_student && _p.taught < 12) _task = 6;
+            else if (_capt || _leader || _p.resolve < 45) _task = 1;
+            else _task = choose(0, 5, 7);
+        }
+        if ((_task == 2 && _p.dispute == "") || (_task == 3 && _p.grief == "")
+            || (_task == 4 && !_need) || (_task == 6 && !_student)) continue;
+        var _score = random(10) + max(0, 60 - _p.resolve) + min(20, obj_controller.turn - _p.last);
+        if (_task == 2 || _task == 3 || _need) _score += 50;
+        if (_task == 6 && _p.taught < 12) _score += 24;
+        if (_task == 1 && (_capt || _leader)) _score += _capt && _orders.trust < 5 ? 30 : 5;
+        if (_task == 7 && _u.has_role("Death Company")) _score += 12;
+        if (_p.last >= 0 && obj_controller.turn - _p.last < 4) _score -= 45;
+        if (_score > _best) {
+            _target = _u;
+            _best = _score;
+            _action = _task;
+        }
+    }
+    if (!is_struct(_target)) return;
+    var _u = _target;
+    var _p = chapel_state(_u);
+    var _sq = _u.squad == "none" ? undefined : fetch_squad(_u.squad);
+    var _bond = 0;
+    var _event = "Led prayers";
+    switch (_action) {
+        case 0: chapel_change(_p, 5, 3, 1); break;
+        case 1:
+            _event = "Gave counsel";
+            chapel_change(_p, 9, -3, 4);
+            if (_u.has_role(eROLE.SERGEANT) || _u.has_role(eROLE.VETERANSERGEANT)) _bond = 1;
+            break;
+        case 2:
+            _event = "Mediated a dispute with " + _p.dispute;
+            _p.dispute = "";
+            _bond = 3;
+            chapel_change(_p, 5, -5, 6);
+            break;
+        case 3:
+            _event = "Remembered " + _p.grief;
+            _p.grief = "";
+            _bond = 1;
+            chapel_change(_p, 12, -4, 2);
+            break;
+        case 4:
+            _event = "Prescribed penance";
+            _u.edit_corruption(-2);
+            chapel_change(_p, 1, -14, 10);
+            break;
+        case 5:
+            _event = "Conducted martial rites";
+            chapel_change(_p, 3, 9, 3);
+            break;
+        case 6:
+            _event = "Instructed an aspirant";
+            _p.mentor = _priest.name();
+            if (_p.taught < 12 && obj_controller.training_chaplain > 0) {
+                _p.taught++;
+                obj_controller.chaplain_points++;
+            }
+            chapel_change(_p, 4, 2, 6);
+            break;
+        case 7:
+            _event = _rite;
+            switch (_rite) {
+                case "Vigil of the Thirst":
+                    chapel_change(_p, 6, -15, 8);
+                    if (_u.has_role("Death Company")) { _event = "Guided the Death Company"; _bond = 2; }
+                    break;
+                case "Interrogation": _u.update_loyalty(3); _u.edit_corruption(-1); break;
+                case "Wolf Priest's saga": _bond = 2; chapel_change(_p, 8, 5, 0); break;
+                case "Crusader vow": chapel_change(_p, 5, 15, 2); break;
+                case "Oath to shelter the weak": _p.calling = "Protector"; chapel_change(_p, 10, 0, 3); break;
+                case "Flesh and machine": chapel_change(_p, 3, -7, 12); break;
+                default: chapel_change(_p, 9, 2, 3); break;
+            }
+            break;
+    }
+    _p.ward = obj_controller.turn + (_master ? 2 : 1);
+    _p.last = obj_controller.turn;
+    _orders.sessions++;
+    if (_orders.resolve < 60) chapel_change(_orders, 1, 0, 0);
+    if (_orders.grief != "" && _action == 3) {
+        _event += " and " + _orders.grief;
+        _orders.grief = "";
+    }
+    if (_orders.sessions == 12) {
+        _orders.calling = "Shepherd";
+        chapel_log(_priest.name_role() + " earned the title of Shepherd after twelve services.", true);
+    }
+    if (_p.discipline >= 80 && _p.resolve >= 80 && _p.calling == "" && !_u.has_role(eROLE.CHAPLAINASPIRANT) && !chapel_priest(_u)) {
+        _p.calling = "Aspires to the Reclusiam";
+        chapel_log(_u.name_role() + " asked " + _priest.name() + " about service in the Reclusiam.");
+    }
+    var _text = _priest.name() + " / " + _event + " / " + _u.name_role();
+    if (is_struct(_sq)) {
+        _text += " (" + squad_identity(_sq) + ")";
+        if (_bond) squad_cohesion_change(_sq, _bond, _text);
+    }
+    if (is_struct(_tour)) {
+        if (_fleet.command_uid == _u.uid) {
+            if (_orders.captain != _u.uid) _orders.trust = 0;
+            if (_orders.trust == 4) chapel_log(_priest.name_role() + " became a trusted adviser to " + _u.name_role() + ".", true);
+            _orders.captain = _u.uid;
+            _orders.trust = min(5, _orders.trust + 1);
+            _text += " / Trust " + string(_orders.trust) + "/5";
+        }
+        _tour.ministry = _text;
+        if (!struct_exists(_tour, "services")) _tour.services = 0;
+        _tour.services++;
+        if (_fleet.command_uid == _u.uid) _tour.counsel = _text;
+    }
+    if (instance_exists(obj_turn_end) && instance_exists(obj_turn_end.report_fleet) && _fleet == obj_turn_end.report_fleet) {
+        array_push(_fleet.voyage_notes, _text);
+        if (array_length(_fleet.voyage_notes) > 3) array_delete(_fleet.voyage_notes, 0, 1);
+    }
+    chapel_log(_text);
+    marine_record_downtime(_priest, _text, false);
+    marine_record_downtime(_u, _text, _action == 5 || _action == 6);
+}
+
+function chapel_turn() {
+    var _fleets = array_create(array_length(obj_ini.ship), noone);
+    with (obj_p_fleet) {
+        var _ships = full_ship_array();
+        for (var j = 0; j < array_length(_ships); j++) {
+            if (_ships[j] >= 0 && _ships[j] < array_length(_fleets)) _fleets[_ships[j]] = id;
+        }
+    }
+    var _groups = {};
+    var _priests = [];
+    var _rite = chapel_rite();
+    var _head = get_department_head(eCHAPTER_DEPARTMENTS.CHAP);
+    var _master = is_struct(_head) && _head.hp() > 0 && !_head.in_jail();
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var i = 0; i < company_length(_co); i++) {
+            var _u = fetch_unit([_co, i]);
+            if (!marine_can_relax(_u)) continue;
+            var _place = chapel_place(_u, _fleets);
+            if (_place == "") continue;
+            var _p = chapel_state(_u);
+            var _fleet = _u.planet_location > 0 ? noone : _fleets[_u.ship_location];
+            if (instance_exists(_fleet) && is_struct(_fleet.deployment) && _fleet.deployment.turns % 6 == 0) {
+                chapel_change(_p, _p.ward >= obj_controller.turn ? 0 : -2, 1, 0);
+            }
+            if (_p.zeal >= 85 && _p.zeal > _p.discipline) chapel_change(_p, -1, -1, -1);
+            if (chapel_priest(_u)) {
+                // The designated deputy can officiate during a vacancy.
+                if (_u.uid == obj_ini.chapel_deputy) _master = true;
+                array_push(_priests, _u);
+                if (_p.grief == "" && _p.dispute == "" && _u.corruption <= 0 && _p.resolve >= 45 && _p.zeal < 85) continue;
+            }
+            if (!struct_exists(_groups, _place)) _groups[$ _place] = [];
+            var _near = _groups[$ _place];
+            array_push(_near, _u);
+            _groups[$ _place] = _near;
+        }
+    }
+    for (var i = 0; i < array_length(_priests); i++) {
+        var _u = _priests[i];
+        var _place = chapel_place(_u, _fleets);
+        if (_u.downtime_turn == obj_controller.turn || !struct_exists(_groups, _place)) continue;
+        var _fleet = _u.planet_location > 0 ? noone : _fleets[_u.ship_location];
+        chapel_service(_u, _groups[$ _place], _fleet, _master, _rite);
+    }
+}
+
+function chapel_litanies() {
+    return ["", "Litany of Hate", "Exhortation of Rage", "Canticle of Faith", "Rally", "Honour the Fallen", "Lead by Example"];
 }

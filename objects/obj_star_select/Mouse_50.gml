@@ -199,11 +199,7 @@ if (!instance_exists(obj_saveload) && !instance_exists(obj_drop_select)) {
                         obj_fleet.chaos_exp = 2;
                     }
 
-                    for (var i = 0; i < target.planets; i++) {
-                        if (planet_feature_bool(target.p_feature[i], eP_FEATURES.MONASTERY) == 1) {
-                            obj_fleet.player_lasers = target.p_lasers[i];
-                        }
-                    }
+                    obj_fleet.player_lasers = fortress_lasers(target);
                     instance_deactivate_object(obj_star);
 
                     add_fleet_ships_to_combat(p_fleet, obj_fleet);

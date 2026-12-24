@@ -19,6 +19,7 @@ function scr_kill_unit() {
                 if (_fleet.command_uid == uid) _fleet.deployment.fallen = name_role();
             }
         }
+        chapel_loss(self);
         remove_from_squad();
 
         // Drop equipped artifacts at the self's location before the slots are wiped.

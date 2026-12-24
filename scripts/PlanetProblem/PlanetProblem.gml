@@ -1383,6 +1383,9 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
         var _teamwork = array_length(_squad_units) >= 2;
         if (_teamwork) {
             _mod += squad_cohesion_bonus(_squad);
+            var _spirit = chapel_state(_leader);
+            _mod += clamp(round((_spirit.resolve + _spirit.discipline - 120) / 20), -4, 4);
+            if (_spirit.zeal >= 85 && _spirit.zeal > _spirit.discipline) _mod -= 4;
         }
         var _wis_test = _tester.standard_test(_leader, "wisdom", _mod, ["ambush"]);
         if (_teamwork) {

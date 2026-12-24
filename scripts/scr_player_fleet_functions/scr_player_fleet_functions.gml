@@ -1265,6 +1265,10 @@ function detachment_close(_fleet, _reason) {
     if (_tour.fallen != "") _status += "\nFallen: " + _tour.fallen;
     if (_tour.commander != _fleet.command_title) _status += "\nDeparted under " + _tour.commander;
     array_push(_pages, _status);
+    if (struct_exists(_tour, "ministry")) {
+        array_push(_pages, "Chaplain services " + string(_tour.services) + "\n" + _tour.ministry);
+        if (struct_exists(_tour, "counsel") && _tour.counsel != _tour.ministry) array_push(_pages, _tour.counsel);
+    }
     if (struct_exists(_tour, "objective")) array_push(_pages, _tour.objective);
     array_push(_pages, "Training sessions: " + string(_tour.training) + "\nTraining XP: " + string(_tour.xp)
         + "\nMentoring sessions: " + string(_tour.lessons) + "\nDisputes: " + string(_tour.disputes));

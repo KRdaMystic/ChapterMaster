@@ -196,6 +196,10 @@ function find_recruit_success_chance(local_apothecary_points, system, planet, ui
     var _success_chance = 0;
     if (recruit_chance != 0) {
         _success_chance = recruit_chance_total / recruit_chance;
+        var _keep = fortress_site(p_data);
+        if (is_struct(_keep) && _keep.screening && fortress_available(p_data, _keep)) {
+            _success_chance = min(1, _success_chance * 1.20);
+        }
     }
     return _success_chance;
 }

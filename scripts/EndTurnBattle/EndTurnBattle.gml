@@ -80,6 +80,7 @@ function EndTurnBattle(_data) constructor{
 
         instance_activate_all();
         _battle_instance.star_name = location;
+        _battle_instance.player_lasers = fortress_lasers(object);
 
         add_fleet_ships_to_combat(pobject, _battle_instance);
 
@@ -555,6 +556,7 @@ function detachment_naval(_fleet, _captain, _star, _data) {
     if (!array_length(_targets)) return false;
     _targets = array_shuffle(_targets);
     var _total = array_length(_targets);
+    var _lasers = fortress_lasers(_star);
     var _lead = detachment_leadership(_captain);
     var _lost = [];
     var _damage = 0;
@@ -579,6 +581,7 @@ function detachment_naval(_fleet, _captain, _star, _data) {
         if (_opposition <= 0 || _power <= 0) break;
         _max_held = max(_max_held, _state.held);
         var _outgoing = _power * _lead * random_range(0.26, 0.52);
+        _outgoing += min(2, _lasers / 16);
         var _incoming = _opposition * random_range(0.18, 0.38) / _lead;
         while (_outgoing > 0 && array_length(_targets)) {
             var _target = _targets[array_length(_targets) - 1];
@@ -613,6 +616,7 @@ function detachment_naval(_fleet, _captain, _star, _data) {
     var _wiped = array_length(_lost) == array_length(_ships);
     var _result = _wiped ? "Fleet lost" : (array_length(_targets) ? "Contested" : "Victory");
     detachment_log_battle(_fleet, "Naval | " + _star.name + " | " + _result
+        + (_lasers > 0 ? ". Fortress lasers: " + string(_lasers) : "")
         + ". Enemy ships sunk: " + string(_total - array_length(_targets))
         + ". Ships lost: " + string(array_length(_lost)) + ". Hull damage: " + string(_damage)
         + ". Peak reserves: " + string(_max_held) + ". Fleet hull: " + string(round(_state.percent)) + "%");
@@ -620,6 +624,7 @@ function detachment_naval(_fleet, _captain, _star, _data) {
         var _detail = "Boarding | " + _star.name + " | Teams: " + string(_raids.parties)
             + ". Sent: " + string(_raids.sent) + " (" + string(_raids.picked) + " Captain picks). Hits: " + string(_raids.hits)
             + ". Sunk: " + string(_boarded_kills) + ". Killed: " + string(_raids.dead) + ". Wounded: " + string(_raids.wounded);
+        if (struct_exists(_raids, "litany")) _detail += ". Boarding litany.";
         if (_raids.saved) _detail += ". Stabilised: " + string(_raids.saved);
         if (_raids.bombs) _detail += ". Bombs used: " + string(_raids.bombs);
         if (_raids.bridge) _detail += ". Bridge hits: " + string(_raids.bridge);
@@ -709,12 +714,19 @@ function detachment_boarding_raid(_team, _t, _lead, _report) {
     var _damage = 0;
     var _squads = [];
     _report.parties++;
+    for (var k = 0; k < array_length(_team); k++) {
+        if (!chapel_priest(_team[k].unit)) continue;
+        _base += 5;
+        _report.litany = true;
+        break;
+    }
     for (var i = 0; i < array_length(_team); i++) {
         var _m = _team[i];
         var _u = _m.unit;
         _report.sent++;
         if (!_u.is_boarder) _report.picked++;
-        var _odds = _base + _m.skill - (1 - _u.hp_portion()) * 25;
+        var _faith = chapel_state(_u);
+        var _odds = (_faith.resolve + _faith.discipline - 120) / 20 + _base + _m.skill - (1 - _u.hp_portion()) * 25;
         if (_u.squad != "none") {
             var _sq = fetch_squad(_u.squad);
             if (is_struct(_sq)) {
@@ -768,6 +780,7 @@ function detachment_boarding_raid(_team, _t, _lead, _report) {
                 _u.add_or_sub_health(-_m.injury);
                 _report.wounded++;
             }
+            chapel_change(chapel_state(_u), _won ? 3 : -4, 2, _won ? 1 : -1);
             _u.add_exp(_won ? 2 : 1);
         }
     }
@@ -829,7 +842,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         _line = ground_assign(_line, _party[i], noone, i);
     }
     var _fort = _world.current_owner <= eFACTION.ECCLESIARCHY ? _world.fortification_level : 0;
-    var _result = ground_campaign(_line, _captain, _threat, _fort);
+    var _result = ground_campaign(_line, _captain, _threat, _fort, _enemy == eFACTION.CHAOS);
     var _won = _result.won;
     var _dead = 0;
     var _wounded = 0;
@@ -933,7 +946,10 @@ function ground_assign(_line, _u, _column, _slot) {
         }
     }
     _skill *= clamp(0.75 + _weapon / 600, 0.75, 1.5);
-    var _m = {reach: _reach, unit: _u, column: _column, slot: _slot, hp: _u.hp(), start: _u.hp(), maxhp: max(1, _u.max_health()),
+    var _p = chapel_state(_u);
+    _skill *= 1 + (_p.resolve - 60) / 500 + (_p.discipline - 60) / 800 + (_p.zeal - 45) / 1000;
+    var _m = {priest: chapel_priest(_u), reckless: _p.zeal >= 85 && _p.zeal > _p.discipline,
+        protector: _p.calling == "Protector", reach: _reach, unit: _u, column: _column, slot: _slot, hp: _u.hp(), start: _u.hp(), maxhp: max(1, _u.max_health()),
         strength: _skill * sqrt(_bulk), scout: _u.has_role(eROLE.SCOUT), heavy: _u.has_role(eROLE.DEVASTATOR),
         shock: _u.has_role(eROLE.ASSAULT) || _term || _jump,
         medic: _u.has_role(eROLE.APOTHECARY) || _u.has_role(eROLE.MASTERAPOTHECARY)};
@@ -950,9 +966,20 @@ function ground_refresh(_t) {
     _t.scouts = 0;
     _t.heavy = 0;
     _t.shock = 0;
+    _t.preacher = undefined;
+    _t.exposure = 1;
+    _t.crippled = false;
+    _t.fallen = false;
     for (var j = 0; j < array_length(_t.members); j++) {
         var _m = _t.members[j];
-        if (_m.hp <= 0) continue;
+        if (_m.hp <= 0) {
+            _t.fallen = true;
+            continue;
+        }
+        if (_m.priest) _t.preacher = _m.unit;
+        if (_m.reckless) _t.exposure += 0.20 / array_length(_t.members);
+        if (_m.protector) _t.exposure -= 0.08 / array_length(_t.members);
+        if (_m.hp <= _m.maxhp / 2) _t.crippled = true;
         _t.hp += _m.hp;
         _t.alive++;
         _m.power = _m.strength * clamp(_m.hp / _m.maxhp, 0.15, 1) * _t.bond;
@@ -968,13 +995,26 @@ function ground_bonds(_line, _won) {
     var _seen = [];
     for (var i = 0; i < array_length(_line); i++) {
         var _t = _line[i];
-        if (_t.vehicle || !_t.fought || !is_struct(_t.squad) || array_contains(_seen, _t.squad)) continue;
+        if (_t.vehicle || !_t.fought) continue;
+        for (var j = 0; j < array_length(_t.members); j++) {
+            var _m = _t.members[j];
+            if (_m.hp <= 0) continue;
+            var _p = chapel_state(_m.unit);
+            chapel_change(_p, _won ? 3 : -6, _won ? 2 : 4, _won ? 1 : -2);
+            if (_won && _m.hp < _m.start && _m.hp <= _m.maxhp / 4) {
+                _p.honours++;
+                if (_p.calling == "") _p.calling = "Stalwart";
+                chapel_change(_p, 6, 0, 4);
+                chapel_log(_m.unit.name_role() + " held the line despite grievous wounds.", true);
+            }
+        }
+        if (!is_struct(_t.squad) || array_contains(_seen, _t.squad)) continue;
         array_push(_seen, _t.squad);
         squad_cohesion_change(_t.squad, _won ? 2 : -2, _won ? "Held the line together." : "The defence faltered.");
     }
 }
 
-function ground_campaign(_line, _captain, _threat, _fort) {
+function ground_campaign(_line, _captain, _threat, _fort, _warp = false) {
     var _lead = detachment_leadership(_captain);
     var _guard = _captain.has_trait("guardian");
     var _cunning = _captain.has_trait("cunning");
@@ -1010,6 +1050,25 @@ function ground_campaign(_line, _captain, _threat, _fort) {
             _reserve = -1;
         }
         var _power = 0;
+        // A reserve or fallen Chaplain cannot lead the line. Only one bonus applies.
+        var _prayer = 0;
+        var _trust = 0;
+        var _loss = false;
+        var _hurt = false;
+        for (var k = 0; k < array_length(_line); k++) {
+            var _team = _line[k];
+            if (_team.reserve) continue;
+            if (_team.fallen) _loss = true;
+            if (_team.crippled) _hurt = true;
+            if (!is_struct(_team.preacher)) continue;
+            var _sp = chapel_state(_team.preacher);
+            _prayer = 1;
+            if (_sp.captain != "" && _sp.captain == _captain.uid) _trust = max(_trust, _sp.trust);
+        }
+        if (_prayer) {
+            _prayer = _warp ? 3 : (_loss ? 5 : (_hurt ? 4 : (_phase == 1 ? 2 : (_phase == 2 ? 1 : 6))));
+            _report += " " + chapel_litanies()[_prayer] + (_trust ? " (trust " + string(_trust) + ")" : "") + ".";
+        }
         var _screen = 0;
         for (var i = 0; i < array_length(_line); i++) {
             var _t = _line[i];
@@ -1022,7 +1081,10 @@ function ground_campaign(_line, _captain, _threat, _fort) {
                 if (_phase == 1 && _intel) _factor += 0.25;
                 if (_phase == 2 && _wins > 0) _factor += 0.3;
             }
-            _power += _t.power * _factor;
+            if (_prayer == 1 || _prayer == 5) _factor += 0.12;
+            if (_prayer == 2) _factor += _t.shock > 0 || _t.entry == "Bike" ? 0.20 : 0.08;
+            if (_prayer == 6) _factor += is_struct(_t.preacher) ? 0.16 : 0.06;
+            _power += _t.power * _factor * (1 + 0.01 * _trust);
         }
         _power *= _lead * (1 + 0.05 * _fort) * (_intel ? 1.18 : 1);
         var _odds = _power / (_power + _opposition);
@@ -1038,6 +1100,8 @@ function ground_campaign(_line, _captain, _threat, _fort) {
             var _t = _line[i];
             if (!_t.reserve) {
                 var _risk = (1 - _odds) * (_success ? 0.14 : 0.34) / _t.bond;
+                _risk *= _t.exposure;
+                if (_prayer == 3 || _prayer == 4) _risk *= 0.8;
                 if (_t.entry == "Bike") _risk *= 0.8;
                 else if (!_success) _risk *= 1 - min(0.2, _screen * 0.025);
                 for (var j = 0; j < array_length(_t.members); j++) {
