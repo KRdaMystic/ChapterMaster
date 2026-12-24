@@ -6,6 +6,7 @@ function fleet_ensure_command_state(_fleet) {
     if (!variable_instance_exists(_fleet, "command_patrol")) _fleet.command_patrol = false;
     if (!variable_instance_exists(_fleet, "op_order")) _fleet.op_order = "";
     if (!variable_instance_exists(_fleet, "op_system")) _fleet.op_system = "";
+    if (!variable_instance_exists(_fleet, "op_search_from")) _fleet.op_search_from = "";
     if (!variable_instance_exists(_fleet, "op_party")) _fleet.op_party = [];
     if (!variable_instance_exists(_fleet, "op_request")) _fleet.op_request = "";
     if (!variable_instance_exists(_fleet, "op_result")) _fleet.op_result = "";
@@ -31,7 +32,9 @@ function fleet_ensure_command_state(_fleet) {
     if (!variable_instance_exists(_fleet, "voyage_notes")) _fleet.voyage_notes = [];
     // A partially imported save can also contain undefined values.
     if (!is_string(_fleet.op_system)) _fleet.op_system = "";
+    if (!is_string(_fleet.op_search_from)) _fleet.op_search_from = "";
     if (!is_string(_fleet.op_order)) _fleet.op_order = "";
+    if (_fleet.op_order == "Clear system") _fleet.op_order = "Purge enemies";
     if (!is_array(_fleet.op_party)) _fleet.op_party = [];
     if (!is_string(_fleet.op_result)) _fleet.op_result = "";
     if (!is_real(_fleet.op_planet)) _fleet.op_planet = 0;
@@ -843,6 +846,14 @@ function detachment_check_hull(_fleet, _captain, _ships) {
     if (_health.withdraw) detachment_recall(_fleet, "Home", "Hull damage");
 }
 
+function detachment_check_return(_fleet, _captain, _ships) {
+    detachment_check_hull(_fleet, _captain, _ships);
+    if (_fleet.recall_order == "" && is_struct(_fleet.deployment) && _fleet.tour_limit > 0
+        && _fleet.deployment.turns > _fleet.tour_limit) {
+        detachment_recall(_fleet, "Home", "Tour complete");
+    }
+}
+
 function fleet_command_tick(_fleet) {
     fleet_ensure_command_state(_fleet);
     if (_fleet.action == "Lost") {
@@ -867,15 +878,20 @@ function fleet_command_tick(_fleet) {
         _fleet.command_title = _captain.name_role();
         scr_event_log("", _fleet.command_title + " assumes command under succession orders.");
     }
+    var _seek = false;
     if (_fleet.op_system != "" && _fleet.action == "" && instance_exists(_fleet.orbiting)) {
-        detachment_check_hull(_fleet, _captain, _fleet.full_ship_array());
-        if (_fleet.tour_limit > 0 && is_struct(_fleet.deployment) && _fleet.deployment.turns > _fleet.tour_limit
-            && _fleet.recall_order == "") detachment_recall(_fleet, "Home", "Tour complete");
-        if (_fleet.recall_order == "" || array_length(_fleet.op_party) || _fleet.op_request != "") return;
-        detachment_finish_order(_fleet, "Recalled");
+        detachment_check_return(_fleet, _captain, _fleet.full_ship_array());
+        if (array_length(_fleet.op_party) || _fleet.op_request != "") return;
+        if (_fleet.recall_order != "") {
+            detachment_finish_order(_fleet, "Recalled");
+        } else {
+            if (!detachment_standing_order(_fleet) || _fleet.op_search_from != _fleet.orbiting.name
+                || _fleet.op_system != _fleet.orbiting.name || is_struct(voyage_master_aboard(_fleet))) return;
+            _seek = true;
+        }
     }
     // Stay in orbit while a delegated landing party is fighting.
-    if ((_fleet.auto_battle_mode & 2) != 0 && _fleet.action == "" && instance_exists(_fleet.orbiting)
+    if ((_seek || (_fleet.auto_battle_mode & 2) != 0) && _fleet.action == "" && instance_exists(_fleet.orbiting)
         && detachment_has_landing_party(_fleet)) {
         detachment_hold(_fleet, "Recover ground forces before departure");
         return;
@@ -883,7 +899,7 @@ function fleet_command_tick(_fleet) {
     // Existing travel always completes before a Captain plots another course.
     if (_fleet.action != "" || array_length(_fleet.complex_route) || !instance_exists(_fleet.orbiting)) return;
     if (_fleet.command_notice == "Recover ground forces before departure") _fleet.command_notice = "";
-    if (_fleet.recall_order == "" && (!_fleet.command_patrol || _fleet.command_end == "")) return;
+    if (!_seek && _fleet.recall_order == "" && (!_fleet.command_patrol || _fleet.command_end == "")) return;
     var _from = _fleet.orbiting;
     var _ships = _fleet.full_ship_array();
     for (var j = 0; j < array_length(_ships); j++) {
@@ -894,11 +910,11 @@ function fleet_command_tick(_fleet) {
             return;
         }
     }
-    detachment_check_hull(_fleet, _captain, _ships);
-    if (_fleet.recall_order == "" && is_struct(_fleet.deployment) && _fleet.tour_limit > 0
-        && _fleet.deployment.turns > _fleet.tour_limit) {
-        detachment_recall(_fleet, "Home", "Tour complete");
+    if (_seek) {
+        detachment_seek_target(_fleet, _from);
+        return;
     }
+    detachment_check_return(_fleet, _captain, _ships);
     var _to = noone;
     if (_fleet.recall_order == "Home") {
         _to = find_star_by_name(obj_ini.home_name);
@@ -923,32 +939,39 @@ function fleet_command_tick(_fleet) {
         detachment_hold(_fleet, "Awaiting a clear route or orders");
         return;
     }
+    var _course = detachment_course(_fleet, _from, _to, false);
+    if (_course.error != "") {
+        detachment_hold(_fleet, _course.error);
+        return;
+    }
+    _fleet.command_notice = "";
+    with (_fleet) {
+        set_new_player_fleet_course(_course.route);
+    }
+}
+
+// Offensive orders may enter a contested destination, but avoid hostile waypoints.
+function detachment_course(_fleet, _from, _to, _attack) {
     var _path = new FastestRouteAlgorithm(_from.x, _from.y, _to.x, _to.y, _fleet);
     if (_path.final_route_info[1] < 0) {
-        detachment_hold(_fleet, "No viable course");
-        return;
+        return {error: "No viable course"};
     }
     var _route = _path.final_array_path();
     if (!array_length(_route) || _route[array_length(_route) - 1] != _to.name) {
-        detachment_hold(_fleet, "Route unavailable");
-        return;
+        return {error: "Route unavailable"};
     }
     for (var k = 0; k < array_length(_route); k++) {
         var _stop = find_star_by_name(_route[k]);
         if (!instance_exists(_stop) || _stop.storm > 0) {
-            detachment_hold(_fleet, "Waypoint unavailable");
-            return;
+            return {error: "Waypoint unavailable"};
         }
+        if (_attack && _stop.name == _to.name) continue;
         if (_stop.name != _from.name && _stop.vision > 0 && (_stop.present_fleet[eFACTION.ORK] > 0 || _stop.present_fleet[eFACTION.CHAOS] > 0
             || _stop.present_fleet[eFACTION.TYRANIDS] > 0 || _stop.present_fleet[eFACTION.NECRONS] > 0)) {
-            detachment_hold(_fleet, "Enemy fleet reported at " + _stop.name);
-            return;
+            return {error: "Enemy fleet reported at " + _stop.name};
         }
     }
-    _fleet.command_notice = "";
-    with (_fleet) {
-        set_new_player_fleet_course(_route);
-    }
+    return {error: "", route: _route};
 }
 
 function voyage_master_aboard(_fleet) {
@@ -1319,6 +1342,7 @@ function detachment_panel(_fleet, _left, _y, _span) {
 function detachment_reset_objective(_fleet) {
     _fleet.op_order = "";
     _fleet.op_system = "";
+    _fleet.op_search_from = "";
     _fleet.op_party = [];
     _fleet.op_request = "";
     _fleet.op_result = "";
@@ -1335,7 +1359,7 @@ function detachment_order_menu(_fleet, _left, _y, _span) {
         draw_text_ext(_left, _y + 150, "Personnel deployed. Use Dispatches to recall the detachment after recovery.", 20, _span);
         return;
     }
-    var _options = ["Await orders", "Patrol", "Clear system", "Relieve siege", "Governor mission"];
+    var _options = ["Await orders", "Patrol", "Purge enemies", "Relieve siege", "Governor mission"];
     var _count = is_struct(voyage_master_aboard(_fleet)) ? 2 : array_length(_options);
     for (var i = 0; i < _count; i++) {
         if (point_and_click(draw_unit_buttons([_left, _y + 135 + 39 * i], _options[i], [1, 1], c_blue))) {
@@ -1363,7 +1387,11 @@ function detachment_order_menu(_fleet, _left, _y, _span) {
         }
     }
     var _help = "Clear hostile fleets and worlds, defend Imperial worlds, or answer a Beast Hunt or training request.";
-    if (_fleet.op_order != "") _help = _fleet.op_order + ". Choose Here or go back to ships and send the whole fleet to a star. Marines deploy automatically. Battle settings apply.";
+    if (detachment_standing_order(_fleet)) {
+        _help = "Choose Here or send the whole fleet to its first system. The Captain seeks new targets until recalled. Set a tour limit in Dispatches.";
+    } else if (_fleet.op_order == "Governor mission") {
+        _help = "Choose Here or send the whole fleet to a star for one governor assignment.";
+    }
     draw_set_color(c_gray);
     draw_text_ext(_left, _y + 390, _help, 20, _span);
 }
@@ -1490,6 +1518,88 @@ function detachment_ground_target(_star, _relief) {
     return _best;
 }
 
+function detachment_standing_order(_fleet) {
+    return _fleet.op_order == "Purge enemies" || _fleet.op_order == "Relieve siege";
+}
+
+function detachment_enemy_ready(_enemy) {
+    if (_enemy.action != "" || !detachment_hostile(_enemy.owner)) return false;
+    if (_enemy.owner < eFACTION.IMPERIUM || (_enemy.owner > eFACTION.CHAOS && _enemy.owner != eFACTION.NECRONS)) return false;
+    return _enemy.capital_number + _enemy.frigate_number + _enemy.escort_number > 0;
+}
+
+function detachment_orbital_enemy(_star) {
+    for (var i = 0; i < instance_number(obj_en_fleet); i++) {
+        var _enemy = instance_find(obj_en_fleet, i);
+        if (_enemy.orbiting == _star.id && detachment_enemy_ready(_enemy)) return _enemy;
+    }
+    return noone;
+}
+
+// Search only after the battle queue has confirmed the system is clear and
+// the last landing party is aboard. Keep the same deployment and tour clock.
+function detachment_seek_target(_fleet, _from) {
+    if (_from.storm > 0 || !_fleet.warp_able || _fleet.acted || array_length(_fleet.problems)) return;
+    var _relief = _fleet.op_order == "Relieve siege";
+    var _local = detachment_ground_target(_from, _relief);
+    if (_local.planet > 0 || _local.blocked || instance_exists(detachment_orbital_enemy(_from))) return;
+    var _claimed = [];
+    for (var i = 0; i < instance_number(obj_p_fleet); i++) {
+        var _other = instance_find(obj_p_fleet, i);
+        if (_other.id == _fleet.id) continue;
+        fleet_ensure_command_state(_other);
+        if (detachment_standing_order(_other) && _other.recall_order == "" && _other.command_uid != ""
+            && _other.op_search_from != _other.op_system) {
+            array_push(_claimed, _other.op_system);
+        }
+    }
+    // Index orbiting enemies once instead of scanning all fleets for each star.
+    var _hostiles = {};
+    for (var i = 0; i < instance_number(obj_en_fleet); i++) {
+        var _enemy = instance_find(obj_en_fleet, i);
+        if (!instance_exists(_enemy.orbiting) || !detachment_enemy_ready(_enemy)) continue;
+        var _key = _enemy.orbiting.name;
+        if (!struct_exists(_hostiles, _key)) _hostiles[$ _key] = _enemy;
+    }
+    var _land = array_length(detachment_volunteers(_fleet, false)) > 0;
+    var _targets = [];
+    for (var i = 0; i < instance_number(obj_star); i++) {
+        var _star = instance_find(obj_star, i);
+        if (_star.id == _from.id || _star.vision <= 0 || _star.storm > 0 || array_contains(_claimed, _star.name)) continue;
+        var _urgent = false;
+        if (_relief) {
+            var _imperial = false;
+            for (var p = 1; p <= _star.planets; p++) {
+                if (_star.p_owner[p] < eFACTION.PLAYER || _star.p_owner[p] > eFACTION.ECCLESIARCHY) continue;
+                _imperial = true;
+                if (_star.p_halp[p] > 0) _urgent = true;
+            }
+            if (!_imperial) continue;
+        }
+        array_push(_targets, {system: _star, urgent: _urgent, dist: point_distance(_from.x, _from.y, _star.x, _star.y)});
+    }
+    array_sort(_targets, function(_a, _b) {
+        if (_a.urgent != _b.urgent) return _a.urgent ? -1 : 1;
+        return sign(_a.dist - _b.dist);
+    });
+    for (var i = 0; i < array_length(_targets); i++) {
+        var _to = _targets[i].system;
+        if (struct_exists(_hostiles, _to.name)) {
+            if (_hostiles[$ _to.name].owner == eFACTION.CHAOS && _to.has_problem_planet("chaos_lord_meeting")) continue;
+        } else if (!_land || detachment_ground_target(_to, _relief).planet == 0) continue;
+        var _course = detachment_course(_fleet, _from, _to, true);
+        if (_course.error != "") continue;
+        _fleet.op_system = _to.name;
+        _fleet.op_search_from = "";
+        _fleet.command_notice = "";
+        scr_event_log("", _fleet.command_title + " | " + _fleet.op_order + " | Proceeding to " + _to.name);
+        with (_fleet) {
+            set_new_player_fleet_course(_course.route);
+        }
+        return;
+    }
+}
+
 // Called after sector AI and before the turn's battle queue is sorted.
 function detachment_objective(_fleet, _end) {
     var _star = _fleet.orbiting;
@@ -1497,7 +1607,11 @@ function detachment_objective(_fleet, _end) {
     var _officers = fleet_captains(_fleet);
     var _ready = false;
     for (var i = 0; i < array_length(_officers); i++) {
-        if (_officers[i].uid == _fleet.command_uid) _ready = true;
+        if (_officers[i].uid != _fleet.command_uid) continue;
+        _ready = true;
+        // A tour may expire in warp, after the last command tick in orbit.
+        if (detachment_standing_order(_fleet)) detachment_check_return(_fleet, _officers[i], _fleet.full_ship_array());
+        break;
     }
     if (!_ready) return;
     if (_fleet.op_request != "") {
@@ -1525,17 +1639,17 @@ function detachment_objective(_fleet, _end) {
             _ground = true;
         }
     }
-    if (_naval || _ground) return;
+    if (_naval || _ground) {
+        _fleet.op_search_from = "";
+        return;
+    }
     if (_fleet.op_order == "Governor mission") {
         detachment_governor(_fleet);
         return;
     }
-    // Clear orbit first. Do not add an encounter for a fleet in transit.
-    for (var i = 0; i < instance_number(obj_en_fleet); i++) {
-        var _enemy = instance_find(obj_en_fleet, i);
-        if (_enemy.orbiting != _star.id || _enemy.action != "" || !detachment_hostile(_enemy.owner)) continue;
-        if (_enemy.owner < eFACTION.IMPERIUM || (_enemy.owner > eFACTION.CHAOS && _enemy.owner != eFACTION.NECRONS)) continue;
-        if (_enemy.capital_number + _enemy.frigate_number + _enemy.escort_number <= 0) continue;
+    var _enemy = detachment_orbital_enemy(_star);
+    if (instance_exists(_enemy)) {
+        _fleet.op_search_from = "";
         if (_enemy.owner == eFACTION.CHAOS && _star.has_problem_planet("chaos_lord_meeting")) {
             detachment_hold(_fleet, "Special encounter needs your orders");
             return;
@@ -1548,15 +1662,24 @@ function detachment_objective(_fleet, _end) {
     var _target = detachment_ground_target(_star, _fleet.op_order == "Relieve siege");
     if (_fleet.op_planet != 0 && _fleet.op_planet != _target.planet && !detachment_recover(_fleet)) return;
     if (_target.planet == 0) {
-        if (_target.blocked) detachment_hold(_fleet, "Special encounter needs your orders");
-        else detachment_finish_order(_fleet, "No eligible threats remain");
+        if (_target.blocked) {
+            _fleet.op_search_from = "";
+            detachment_hold(_fleet, "Special encounter needs your orders");
+        } else if (detachment_standing_order(_fleet)) {
+            if (_fleet.op_search_from != _star.name) {
+                scr_event_log("", _fleet.command_title + " | " + _star.name + " | No eligible threats remain. Seeking next target.");
+            }
+            _fleet.op_search_from = _star.name;
+            _fleet.command_notice = "On station at " + _star.name + ". Seeking targets.";
+        } else detachment_finish_order(_fleet, "No eligible threats remain");
         return;
     }
+    _fleet.op_search_from = "";
     var _p = _target.planet;
     if (!array_length(_fleet.op_party)) {
         var _pool = detachment_volunteers(_fleet, false);
         if (!array_length(_pool)) {
-            detachment_finish_order(_fleet, "No eligible landing force");
+            detachment_hold(_fleet, "Awaiting eligible landing force");
             return;
         }
         _fleet.op_planet = _p;
@@ -1576,7 +1699,7 @@ function detachment_objective(_fleet, _end) {
         }
     }
     if (!_active) {
-        if (detachment_recover(_fleet)) detachment_finish_order(_fleet, "Landing force unavailable");
+        if (detachment_recover(_fleet)) detachment_hold(_fleet, "Landing force unavailable");
         return;
     }
     _fleet.command_notice = "Fighting on " + _star.name + " " + scr_roman(_p);

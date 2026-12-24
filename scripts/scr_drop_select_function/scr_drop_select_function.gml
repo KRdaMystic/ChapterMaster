@@ -260,6 +260,9 @@ function drop_select_unit_selection() {
             obj_ncombat.battle_object = p_target;
             obj_ncombat.battle_loc = p_target.name;
             obj_ncombat.battle_id = planet_number;
+            obj_ncombat.field_assault = true;
+            if (_p_data.current_owner == attacking) obj_ncombat.field_fort = _p_data.fortification_level;
+            obj_ncombat.battle_climate = _p_data.planet_type;
             obj_ncombat.dropping = 1 - attack;
             obj_ncombat.attacking = attack;
             obj_ncombat.enemy = attacking;

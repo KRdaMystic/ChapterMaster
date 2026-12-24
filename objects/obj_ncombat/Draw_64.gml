@@ -1,3 +1,8 @@
+if (is_struct(field_board)) {
+    field_draw(field_board);
+    exit;
+}
+
 draw_set_font(fnt_40k_14);
 
 if ((display_p1 > 0) && (player_forces > 0)) {

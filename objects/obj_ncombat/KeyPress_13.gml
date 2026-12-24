@@ -1,3 +1,8 @@
+if (is_struct(field_board)) {
+    if (!field_board.over || instance_exists(obj_popup)) exit;
+    field_resolve(field_board);
+}
+
 if (!instance_exists(obj_popup)) {
     if (cd < 1) {
         if (click_stall_timer < 1) {

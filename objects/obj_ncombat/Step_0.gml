@@ -1,3 +1,18 @@
+// Wait for the roster, enemy blocks and deployment alarms to finish.
+if (!field_checked && fadein <= 1 && started == 0 && !instance_exists(obj_popup)) {
+    field_checked = true;
+    try {
+        field_board = field_open();
+    } catch (_exception) {
+        LOGGER.exception("Planetary map setup failed. Using classic battle", _exception);
+        field_board = undefined;
+    }
+}
+if (is_struct(field_board)) {
+    field_input(field_board);
+    exit;
+}
+
 combat_log.update_scroll(x, y, 800, 900);
 
 if (fadein > -30) {

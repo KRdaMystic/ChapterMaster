@@ -106,6 +106,7 @@ function EndTurnBattle(_data) constructor{
         var _enemy = obj_ncombat.enemy;
 
         var _planet_data = new PlanetData(planet, object);
+        if (_planet_data.current_owner == _enemy) obj_ncombat.field_fort = _planet_data.fortification_level;
         if (stance == "offensive") {
             obj_ncombat.formation_set = 1;
         } else if (stance == "defensive") {
@@ -644,8 +645,6 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
     var _ordered = _battle.pobject != noone && _fleet.op_system == _star.name
         && _fleet.op_planet == _p && array_length(_fleet.op_party) > 0;
     var _party = [];
-    var _squads = [];
-    var _power = 0;
     for (var _co = 0; _co <= obj_ini.companies; _co++) {
         for (var i = 0; i < company_length(_co); i++) {
             var _u = fetch_unit([_co, i]);
@@ -656,57 +655,211 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
                 if (!array_contains(_fleet.op_party, _u.uid)) return false;
             } else if (!detachment_landed_from(_u, _fleet)) return false;
             array_push(_party, _u);
-            var _team = 1;
-            if (_u.squad != "none") {
-                var _sq = fetch_squad(_u.squad);
-                if (is_struct(_sq)) {
-                    _team += squad_cohesion_bonus(_sq) / 100;
-                    if (!array_contains(_squads, _u.squad)) array_push(_squads, _u.squad);
-                }
-            }
-            var _skill = clamp((_u.weapon_skill + _u.ballistic_skill) / 100, 0.5, 1.7);
-            _power += _skill * _team * clamp(_u.hp_portion(), 0.1, 1) * sqrt(_u.get_unit_size());
         }
     }
     if (!array_length(_party) || array_length(_party) != _data.marines) return false;
+    var _line = [];
+    for (var i = 0; i < array_length(_party); i++) {
+        _line = ground_assign(_line, _party[i], noone, i);
+    }
     var _fort = _world.current_owner <= eFACTION.ECCLESIARCHY ? _world.fortification_level : 0;
-    var _defence = _power * detachment_leadership(_captain) * (1 + 0.05 * _fort);
-    var _attack = 4 * _threat + 2 * sqr(_threat);
-    var _odds = _defence / (_defence + _attack);
-    var _won = random(1) < _odds;
+    var _result = ground_campaign(_line, _captain, _threat, _fort);
+    var _won = _result.won;
     var _dead = 0;
     var _wounded = 0;
-    // Work backwards so roster compaction never skips a casualty.
+    var _saved = 0;
+    var _fallen = [];
+    var _medics = 0;
+    for (var i = 0; i < array_length(_line); i++) {
+        var _team = _line[i];
+        for (var j = 0; j < array_length(_team.members); j++) {
+            var _m = _team.members[j];
+            if (_m.hp > 0 && _m.medic) _medics++;
+        }
+    }
+    ground_bonds(_line, _won);
+    for (var i = 0; i < array_length(_line); i++) {
+        var _team = _line[i];
+        for (var j = 0; j < array_length(_team.members); j++) {
+            var _m = _team.members[j];
+            var _u = _m.unit;
+            if (_m.hp <= 0 && _medics > 0 && _won) {
+                _m.hp = 1;
+                _medics--;
+                _saved++;
+            }
+            if (_m.hp <= 0) {
+                array_push(_fallen, _u);
+                _dead++;
+            } else {
+                if (_m.hp < _u.hp()) {
+                    _u.add_or_sub_health(_m.hp - _u.hp());
+                    _wounded++;
+                }
+                if (_team.fought) _u.add_exp(_won ? 2 : 1);
+            }
+        }
+    }
+    // Remove casualties in reverse company / roster order.
     for (var i = array_length(_party) - 1; i >= 0; i--) {
         var _u = _party[i];
-        if (random(1) < (1 - _odds) * (_won ? 0.45 : 0.9)) {
-            var _damage = ceil(_u.max_health() * random_range(0.2, _won ? 0.85 : 1.15));
-            if (_damage >= _u.hp()) {
-                _star.p_player[_p] = max(0, _star.p_player[_p] - _u.get_unit_size());
-                _u.kill(true, true);
-                _dead++;
-                continue;
-            }
-            _u.add_or_sub_health(-_damage);
-            _wounded++;
-        }
-        if (_won) _u.add_exp(1);
+        if (!array_contains(_fallen, _u)) continue;
+        _star.p_player[_p] = max(0, _star.p_player[_p] - _u.get_unit_size());
+        _u.kill(true, true);
     }
     var _remaining = _threat;
     if (_won) {
-        _remaining = _world.edit_forces(_enemy, max(0, _threat - (_odds > 0.75 ? 2 : 1)));
+        _remaining = _world.edit_forces(_enemy, max(0, _threat - (_result.wins == 3 ? 2 : 1)));
         obj_controller.requisition += 6 * sqr(_threat);
         if (!_remaining) {
             _star.p_raided[_p] = 1;
             if (_enemy == eFACTION.TYRANIDS && _world.current_owner == _enemy) _world.return_to_first_owner(true);
         }
     }
-    for (var j = 0; j < array_length(_squads); j++) {
-        var _sq = fetch_squad(_squads[j]);
-        if (is_struct(_sq)) squad_cohesion_change(_sq, _won ? 2 : -2, _won ? "Held the line together." : "The defence faltered.");
-    }
-    detachment_log_battle(_fleet, "Ground | " + _world.name() + (_won ? " | Victory" : " | Defeat")
+    detachment_log_battle(_fleet, "Ground | " + _world.name() + (_won ? " | Victory" : (_result.retreat ? " | Withdrew" : " | Defeat"))
         + ". Enemy strength: " + string(_threat) + " to " + string(_remaining)
-        + ". Killed: " + string(_dead) + ". Wounded: " + string(_wounded));
+        + ". Killed: " + string(_dead) + ". Wounded: " + string(_wounded) + ". Stabilised: " + string(_saved)
+        + ". " + _result.report);
+    if (_result.retreat && _fleet.recall_order == "") detachment_recall(_fleet, "Home", "Landing force depleted");
     return true;
+}
+
+// Shared battle roster. Keep HP local until resolution, so previewing the map
+// and switching to the original battle cannot apply damage twice.
+function ground_assign(_line, _u, _column, _slot) {
+    var _key = _u.squad;
+    var _sq = _key == "none" ? undefined : fetch_squad(_key);
+    var _term = array_contains(global.list_terminator_armour, _u.armour());
+    var _jump = string_count("Jump Pack", _u.mobility_item()) > 0;
+    var _bulk = max(1, _u.get_unit_size());
+    var _entry = _term ? "Teleport" : (_jump ? "Deep strike" : "Line");
+    if (_bulk >= 6) _entry = "Walker";
+    var _group = is_struct(_sq) ? string(_key) : "Co " + string(_u.company) + " " + _u.role();
+    var _t = undefined;
+    for (var i = array_length(_line) - 1; i >= 0; i--) {
+        var _test = _line[i];
+        if (_test.vehicle || _test.group != _group || _test.entry != _entry || _test.bulk + _bulk > 10) continue;
+        _t = _test;
+        break;
+    }
+    if (!is_struct(_t)) {
+        _t = {group: _group, squad: _sq, title: is_struct(_sq) ? _sq.display_name : _u.role(),
+            entry: _entry, members: [], bulk: 0, vehicle: false, fought: false, reserve: false,
+            bond: is_struct(_sq) ? 1 + squad_cohesion_bonus(_sq) / 100 : 1};
+        array_push(_line, _t);
+    }
+    var _skill = clamp((_u.weapon_skill + _u.ballistic_skill) / 100, 0.5, 1.7);
+    // Convert weapon profile range to map sectors. A long gun only adds its
+    // own bearer's fire past the effective range of the rest of the team.
+    var _reach = clamp(ceil(max(_u.get_weapon_one_data("range"), _u.get_weapon_two_data("range")) / 3.5), 1, 6);
+    var _weapon = max(_u.get_weapon_one_data("attack"), _u.get_weapon_two_data("attack"));
+    _skill *= clamp(0.75 + _weapon / 600, 0.75, 1.5);
+    var _m = {reach: _reach, unit: _u, column: _column, slot: _slot, hp: _u.hp(), start: _u.hp(), maxhp: max(1, _u.max_health()),
+        strength: _skill * sqrt(_bulk), scout: _u.has_role(eROLE.SCOUT), heavy: _u.has_role(eROLE.DEVASTATOR),
+        shock: _u.has_role(eROLE.ASSAULT) || _term || _jump,
+        medic: _u.has_role(eROLE.APOTHECARY) || _u.has_role(eROLE.MASTERAPOTHECARY)};
+    array_push(_t.members, _m);
+    _t.bulk += _bulk;
+    return _line;
+}
+
+function ground_refresh(_t) {
+    _t.power = 0;
+    _t.reach = 1;
+    _t.alive = 0;
+    _t.hp = 0;
+    _t.scouts = 0;
+    _t.heavy = 0;
+    _t.shock = 0;
+    for (var j = 0; j < array_length(_t.members); j++) {
+        var _m = _t.members[j];
+        if (_m.hp <= 0) continue;
+        _t.hp += _m.hp;
+        _t.alive++;
+        _m.power = _m.strength * clamp(_m.hp / _m.maxhp, 0.15, 1) * _t.bond;
+        _t.power += _m.power;
+        _t.reach = max(_t.reach, _m.reach);
+        if (_m.scout) _t.scouts++;
+        if (_m.heavy) _t.heavy++;
+        if (_m.shock) _t.shock++;
+    }
+}
+
+function ground_bonds(_line, _won) {
+    var _seen = [];
+    for (var i = 0; i < array_length(_line); i++) {
+        var _t = _line[i];
+        if (_t.vehicle || !_t.fought || !is_struct(_t.squad) || array_contains(_seen, _t.squad)) continue;
+        array_push(_seen, _t.squad);
+        squad_cohesion_change(_t.squad, _won ? 2 : -2, _won ? "Held the line together." : "The defence faltered.");
+    }
+}
+
+function ground_campaign(_line, _captain, _threat, _fort) {
+    var _lead = detachment_leadership(_captain);
+    var _guard = _captain.has_trait("guardian");
+    var _cunning = _captain.has_trait("cunning");
+    var _start = 0;
+    var _scouts = 0;
+    var _reserve = -1;
+    var _score = -100;
+    for (var i = 0; i < array_length(_line); i++) {
+        var _t = _line[i];
+        ground_refresh(_t);
+        _start += _t.hp;
+        _scouts += _t.scouts;
+        var _rank = _t.shock - _t.heavy - _t.scouts + _t.power * 0.05;
+        if (array_length(_line) >= 3 && _rank > _score) {
+            _reserve = i;
+            _score = _rank;
+        }
+    }
+    if (_reserve >= 0) _line[_reserve].reserve = true;
+    var _intel = random(1) < min(0.95, 0.28 + 0.07 * _scouts + (_cunning ? 0.25 : 0));
+    var _report = _intel ? "Recon found a flank." : "Enemy screened.";
+    var _wins = 0;
+    var _retreat = false;
+    var _phases = ["Opening fire", "Assault", "Consolidation"];
+    var _opposition = 4 * _threat + 2 * sqr(_threat);
+    for (var _phase = 0; _phase < 3; _phase++) {
+        if (_reserve >= 0 && (_phase == 2 || (_phase == 1 && (_wins == 0 || _intel || !_guard)))) {
+            _line[_reserve].reserve = false;
+            _report += " " + _line[_reserve].title + " committed.";
+            _reserve = -1;
+        }
+        var _power = 0;
+        for (var i = 0; i < array_length(_line); i++) {
+            var _t = _line[i];
+            if (_t.reserve || _t.hp <= 0) continue;
+            _t.fought = true;
+            var _specialists = _phase == 0 ? _t.heavy : (_phase == 1 ? _t.shock : _t.scouts);
+            _power += _t.power * (1 + 0.65 * _specialists / max(1, _t.alive));
+        }
+        _power *= _lead * (1 + 0.05 * _fort) * (_intel ? 1.18 : 1);
+        var _odds = _power / (_power + _opposition);
+        var _success = _power > 0 && random(1) < _odds;
+        if (_success) _wins++;
+        _report += " " + _phases[_phase] + (_success ? " held." : " repulsed.");
+        _opposition *= _success ? 0.76 : 1.12;
+        var _left = 0;
+        for (var i = 0; i < array_length(_line); i++) {
+            var _t = _line[i];
+            if (!_t.reserve) {
+                var _risk = (1 - _odds) * (_success ? 0.14 : 0.34) / _t.bond;
+                for (var j = 0; j < array_length(_t.members); j++) {
+                    var _m = _t.members[j];
+                    if (_m.hp <= 0 || random(1) >= _risk) continue;
+                    _m.hp -= ceil(_m.maxhp * random_range(0.18, _success ? 0.72 : 1.12));
+                }
+                ground_refresh(_t);
+            }
+            _left += _t.hp;
+        }
+        if (_left <= _start * (_guard ? 0.65 : 0.4)) {
+            _report += " Force health " + string(round(100 * _left / max(1, _start))) + "%. Returning home.";
+            _retreat = true;
+            break;
+        }
+    }
+    return {won: !_retreat && _wins >= 2, wins: _wins, retreat: _retreat, report: _report};
 }

@@ -1,3 +1,7 @@
+field_board = undefined;
+field_assault = false;
+field_fort = 0;
+field_checked = false;
 if (instance_number(obj_ncombat) > 1) {
     instance_destroy();
 }
