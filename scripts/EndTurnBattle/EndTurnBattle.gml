@@ -548,9 +548,9 @@ function detachment_naval(_fleet, _captain, _star, _data) {
         }
         if (!_enemy || _foe.action != "" || array_length(_foe.problems) || struct_names_count(_foe.cargo_data) > 0) return false;
         array_push(_foes, _foe);
-        for (var j = 0; j < _foe.capital_number; j++) array_push(_targets, {fleet: _foe, weight: 5, hull: 5});
-        for (var j = 0; j < _foe.frigate_number; j++) array_push(_targets, {fleet: _foe, weight: 2, hull: 2});
-        for (var j = 0; j < _foe.escort_number; j++) array_push(_targets, {fleet: _foe, weight: 1, hull: 1});
+        for (var j = 0; j < _foe.capital_number; j++) array_push(_targets, {fleet: _foe, weight: 5, hull: 5, suppression: 0});
+        for (var j = 0; j < _foe.frigate_number; j++) array_push(_targets, {fleet: _foe, weight: 2, hull: 2, suppression: 0});
+        for (var j = 0; j < _foe.escort_number; j++) array_push(_targets, {fleet: _foe, weight: 1, hull: 1, suppression: 0});
     }
     if (!array_length(_targets)) return false;
     _targets = array_shuffle(_targets);
@@ -560,10 +560,17 @@ function detachment_naval(_fleet, _captain, _star, _data) {
     var _damage = 0;
     var _state = detachment_hull_state(_fleet, _captain, _ships);
     var _max_held = _state.held;
+    var _raids = detachment_boarding_phase(_fleet, _captain, _ships, _state, _targets);
+    for (var i = array_length(_targets) - 1; i >= 0; i--) {
+        if (_targets[i].hull > 0) continue;
+        detachment_remove_enemy_ship(_targets[i]);
+        array_delete(_targets, i, 1);
+    }
+    var _boarded_kills = _total - array_length(_targets);
     repeat (4) {
         var _power = 0;
         var _opposition = 0;
-        for (var j = 0; j < array_length(_targets); j++) _opposition += _targets[j].hull;
+        for (var j = 0; j < array_length(_targets); j++) _opposition += _targets[j].hull * (1 - _targets[j].suppression);
         for (var j = 0; j < array_length(_ships); j++) {
             var _s = _ships[j];
             if (_state.held > 0 && _state.reserve[j]) continue;
@@ -579,9 +586,7 @@ function detachment_naval(_fleet, _captain, _star, _data) {
             _target.hull -= _hit;
             _outgoing -= _hit;
             if (_target.hull <= 0) {
-                if (_target.weight == 5) _target.fleet.capital_number--;
-                else if (_target.weight == 2) _target.fleet.frigate_number--;
-                else _target.fleet.escort_number--;
+                detachment_remove_enemy_ship(_target);
                 array_pop(_targets);
             }
         }
@@ -611,6 +616,15 @@ function detachment_naval(_fleet, _captain, _star, _data) {
         + ". Enemy ships sunk: " + string(_total - array_length(_targets))
         + ". Ships lost: " + string(array_length(_lost)) + ". Hull damage: " + string(_damage)
         + ". Peak reserves: " + string(_max_held) + ". Fleet hull: " + string(round(_state.percent)) + "%");
+    if (_raids.sent > 0) {
+        var _detail = "Boarding | " + _star.name + " | Teams: " + string(_raids.parties)
+            + ". Sent: " + string(_raids.sent) + " (" + string(_raids.picked) + " Captain picks). Hits: " + string(_raids.hits)
+            + ". Sunk: " + string(_boarded_kills) + ". Killed: " + string(_raids.dead) + ". Wounded: " + string(_raids.wounded);
+        if (_raids.saved) _detail += ". Stabilised: " + string(_raids.saved);
+        if (_raids.bombs) _detail += ". Bombs used: " + string(_raids.bombs);
+        if (_raids.bridge) _detail += ". Bridge hits: " + string(_raids.bridge);
+        detachment_log_battle(_fleet, _detail);
+    }
     // Remove high indices first so later ship references stay valid.
     array_sort(_lost, false);
     for (var i = 0; i < array_length(_lost); i++) scr_kill_ship(_lost[i]);
@@ -625,6 +639,158 @@ function detachment_naval(_fleet, _captain, _star, _data) {
         }
     }
     return true;
+}
+
+// Simulation only. Build a fresh manifest for each participating ship.
+// Never toggle is_boarder, change jobs or move Marines between ships.
+function detachment_boarding_party(_ship, _policy, _guardian) {
+    var _pool = [];
+    for (var _co = 0; _co <= obj_ini.companies; _co++) {
+        for (var i = 0; i < company_length(_co); i++) {
+            var _u = fetch_unit([_co, i]);
+            if (!is_struct(_u) || _u.ship_location != _ship || _u.planet_location > 0
+                || _u.base_group != "astartes" || _u.allegiance != global.chapter_name) continue;
+            if (_policy == 1 && !_u.is_boarder) continue;
+            if (_u.has_role(eROLE.CHAPTERMASTER) || _u.has_role(eROLE.CAPTAIN) || _u.has_role(eROLE.DREADNOUGHT)
+                || _u.in_jail() || !_u.controllable() || _u.job != "none" || _u.assignment() != "none") continue;
+            var _hp = _u.hp_portion();
+            if (_hp < (_guardian ? 0.8 : 0.6)) continue;
+            var _skill = clamp(_u.experience / 20, 0, 12) + clamp((_u.weapon_skill - 40) / 5, -6, 10);
+            if (_u.has_role(eROLE.ASSAULT) || _u.has_role(eROLE.TERMINATOR)) _skill += 5;
+            var _weapons = [_u.get_weapon_one_data(), _u.get_weapon_two_data()];
+            for (var j = 0; j < 2; j++) {
+                var _gun = _weapons[j];
+                if (!is_struct(_gun)) continue;
+                if (_gun.has_tag("boarding 3")) _skill += 6;
+                else if (_gun.has_tag("boarding 2")) _skill += 4;
+                else if (_gun.has_tag("boarding 1")) _skill += 2;
+            }
+            var _medic = _u.IsSpecialist(SPECIALISTS_APOTHECARIES) && _u.gear() == "Narthecium";
+            var _priority = (_u.is_boarder ? 1000 : 0) + _skill + 12 * _hp + (_medic ? 15 : 0);
+            array_push(_pool, {unit: _u, priority: _priority, skill: _skill, medic: _medic, injury: 0});
+        }
+    }
+    array_sort(_pool, function(_a, _b) { return sign(_b.priority - _a.priority); });
+    if (array_length(_pool) > 20) array_resize(_pool, 20);
+    return _pool;
+}
+
+function detachment_boarding_target(_targets) {
+    var _best = -1;
+    var _score = -1;
+    for (var i = 0; i < array_length(_targets); i++) {
+        var _t = _targets[i];
+        if (_t.weight == 1 || _t.hull <= 0 || _t.suppression >= 0.75) continue;
+        var _orders = obj_controller.command_set;
+        if (!_orders[20] && !_orders[21] && !_orders[22]) return -1;
+        // The two manual target filters are optional in delegated battles.
+        if ((_orders[25] || _orders[26]) && !(_t.weight == 5 ? _orders[25] : _orders[26])) continue;
+        var _priority = _t.weight + (1 - _t.hull / _t.weight);
+        if (_priority > _score) {
+            _best = i;
+            _score = _priority;
+        }
+    }
+    return _best;
+}
+
+function detachment_boarding_raid(_team, _t, _lead, _report) {
+    var _fac = _t.fleet.owner;
+    var _alien = _fac == eFACTION.TYRANIDS || _fac == eFACTION.NECRONS;
+    var _bridge = !_alien && obj_controller.command_set[22];
+    var _plasma = obj_controller.command_set[21];
+    var _resistance = _fac == eFACTION.TYRANIDS ? 30 : (_fac == eFACTION.CHAOS ? 20 : 10);
+    var _base = 50 + 40 * (_lead - 1) - _resistance + 20 * (1 - _t.hull / _t.weight);
+    if (scr_has_adv("Boarders")) _base += 7;
+    if (scr_has_adv("Assault Doctrine")) _base += 3;
+    if (scr_has_adv("Lightning Warriors")) _base += 3;
+    var _medics = 0;
+    var _hits = 0;
+    var _damage = 0;
+    var _squads = [];
+    _report.parties++;
+    for (var i = 0; i < array_length(_team); i++) {
+        var _m = _team[i];
+        var _u = _m.unit;
+        _report.sent++;
+        if (!_u.is_boarder) _report.picked++;
+        var _odds = _base + _m.skill - (1 - _u.hp_portion()) * 25;
+        if (_u.squad != "none") {
+            var _sq = fetch_squad(_u.squad);
+            if (is_struct(_sq)) {
+                _odds += squad_cohesion_bonus(_sq);
+                if (!array_contains(_squads, _sq)) array_push(_squads, _sq);
+            }
+        }
+        if (random(100) < clamp(_odds, 5, 95)) {
+            _hits++;
+            if (_bridge) {
+                // A seized bridge suppresses guns for this engagement only.
+                _t.suppression = min(0.75, _t.suppression + 0.16 / _t.weight);
+            } else {
+                _damage += 0.075;
+                if (_plasma && _damage < _t.hull && _u.gear() == "Plasma Bomb" && random(1) < 0.4) {
+                    _u.update_gear("", false, false);
+                    _damage += 1.25;
+                    _report.bombs++;
+                }
+            }
+        } else if (random(1) < 0.16 + _resistance / 200) {
+            var _armour = clamp(_u.armour_calc() / 200, 0, 0.4);
+            _m.injury = ceil(_u.max_health() * random_range(0.2, 1.35) * (1 - _armour));
+        }
+        if (_m.medic && _m.injury < _u.hp()) _medics++;
+    }
+    _report.hits += _hits;
+    if (_bridge) _report.bridge += _hits;
+    _t.hull = max(0, _t.hull - _damage);
+    var _won = _hits * 2 >= array_length(_team);
+    for (var i = 0; i < array_length(_squads); i++) {
+        squad_cohesion_change(_squads[i], _won ? 1 : -1, _won ? "Boarding raid succeeded." : "Boarding raid repulsed.");
+    }
+    // Resolve wounds before ship destruction. The normal death path compacts
+    // the company and logs deaths aboard. Keep references rather than indices.
+    for (var i = 0; i < array_length(_team); i++) {
+        var _m = _team[i];
+        var _u = _m.unit;
+        if (_m.injury >= _u.hp() && _medics > 0) {
+            _m.injury = _u.hp() - 1;
+            _medics--;
+            _report.saved++;
+        }
+        if (_m.injury >= _u.hp()) {
+            var _s = _u.ship_location;
+            obj_ini.ship_carrying[_s] = max(0, obj_ini.ship_carrying[_s] - _u.get_unit_size());
+            _u.kill(false, true);
+            _report.dead++;
+        } else {
+            if (_m.injury > 0) {
+                _u.add_or_sub_health(-_m.injury);
+                _report.wounded++;
+            }
+            _u.add_exp(_won ? 2 : 1);
+        }
+    }
+}
+
+function detachment_boarding_phase(_fleet, _captain, _ships, _state, _targets) {
+    var _report = {parties: 0, sent: 0, picked: 0, hits: 0, dead: 0, wounded: 0, saved: 0, bombs: 0, bridge: 0};
+    if (_fleet.boarding_policy == 2 || _state.withdraw || _fleet.recall_order != "") return _report;
+    for (var i = 0; i < array_length(_ships); i++) {
+        if (_state.held > 0 && _state.reserve[i]) continue;
+        var _index = detachment_boarding_target(_targets);
+        if (_index < 0) break;
+        var _team = detachment_boarding_party(_ships[i], _fleet.boarding_policy, _captain.has_trait("guardian"));
+        if (!array_length(_team)) continue;
+        detachment_boarding_raid(_team, _targets[_index], detachment_leadership(_captain), _report);
+    }
+    return _report;
+}
+
+function detachment_remove_enemy_ship(_target) {
+    if (_target.weight == 5) _target.fleet.capital_number--;
+    else if (_target.weight == 2) _target.fleet.frigate_number--;
+    else _target.fleet.escort_number--;
 }
 
 function detachment_ground(_fleet, _captain, _battle, _data) {

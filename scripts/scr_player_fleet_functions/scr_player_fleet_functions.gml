@@ -19,6 +19,9 @@ function fleet_ensure_command_state(_fleet) {
     if (!variable_instance_exists(_fleet, "recall_order")) _fleet.recall_order = "";
     // 0 = reserve damaged ships, 1 = press on, 2 = first damaged ship.
     if (!variable_instance_exists(_fleet, "hull_policy")) _fleet.hull_policy = 0;
+    // Simulated naval battles only. 0 captain, 1 marked Marines only, 2 off.
+    if (!variable_instance_exists(_fleet, "boarding_policy")) _fleet.boarding_policy = 0;
+    if (!is_real(_fleet.boarding_policy) || !array_contains([0, 1, 2], _fleet.boarding_policy)) _fleet.boarding_policy = 0;
     if (!variable_instance_exists(_fleet, "tour_limit")) _fleet.tour_limit = 0;
     if (!variable_instance_exists(_fleet, "command_notice")) _fleet.command_notice = "";
     if (!variable_instance_exists(_fleet, "voyage_turns")) _fleet.voyage_turns = 0;
@@ -1312,19 +1315,23 @@ function detachment_panel(_fleet, _left, _y, _span) {
         if (point_and_click(draw_unit_buttons([_left, _y + 252], _label_mode, [1, 1], c_blue))) {
             _fleet.auto_battle_mode = (_fleet.auto_battle_mode + 1) mod 4;
         }
+        var _boarding = ["Captain", "Marked only", "Off"];
+        if (point_and_click(draw_unit_buttons([_left, _y + 292], "Sim boarders: " + _boarding[_fleet.boarding_policy], [1, 1], c_blue))) {
+            _fleet.boarding_policy = (_fleet.boarding_policy + 1) mod 3;
+        }
         draw_set_color(c_gray);
-        draw_text_ext(_left, _y + 290, _state, 16, _span);
+        draw_text_ext(_left, _y + 330, _state, 16, _span);
     }
     draw_set_color(c_gray);
     var _archive = obj_ini.detachment_archive;
     var _count = array_length(_archive);
     if (_count == 0) {
-        draw_text_ext(_left, _y + 345, "No debriefs yet. Returning detachments report after six turns away.", 19, _span);
+        draw_text_ext(_left, _y + 385, "No debriefs yet. Returning detachments report after six turns away.", 19, _span);
         return;
     }
     archive_index = clamp(archive_index, 0, _count - 1);
     var _label = "Debrief " + string(archive_index + 1) + "/" + string(_count) + "  >";
-    if (point_and_click(draw_unit_buttons([_left, _y + 345], _label, [1, 1], c_blue))) {
+    if (point_and_click(draw_unit_buttons([_left, _y + 385], _label, [1, 1], c_blue))) {
         archive_index = (archive_index + 1) mod _count;
         archive_page = 0;
     }
@@ -1332,11 +1339,11 @@ function detachment_panel(_fleet, _left, _y, _span) {
     var _total = array_length(_pages);
     archive_page = clamp(archive_page, 0, _total - 1);
     var _next = "Page " + string(archive_page + 1) + "/" + string(_total) + "  >";
-    if (point_and_click(draw_unit_buttons([_left, _y + 385], _next, [1, 1], c_blue))) {
+    if (point_and_click(draw_unit_buttons([_left, _y + 425], _next, [1, 1], c_blue))) {
         archive_page = (archive_page + 1) mod _total;
     }
     draw_set_color(c_gray);
-    draw_text_ext(_left, _y + 430, _pages[archive_page], 19, _span);
+    draw_text_ext(_left, _y + 470, _pages[archive_page], 19, _span);
 }
 
 function detachment_reset_objective(_fleet) {
