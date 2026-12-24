@@ -348,6 +348,11 @@ deserialize = function(save_data) {
                 LOGGER.exception("Failed to load squad " + _squad_uid, e);
             }
         }
+        // Reserve every saved nickname before filling gaps in older campaigns.
+        for (var i = 0; i < _squad_count; i++) {
+            var _loaded = fetch_squad(_squad_uids[i]);
+            if (is_struct(_loaded)) squad_assign_identity(_loaded);
+        }
     }
 
     artifact_map = {};

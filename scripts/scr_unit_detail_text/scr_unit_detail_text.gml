@@ -33,7 +33,7 @@ function scr_unit_detail_text() {
             chapter_role += is_superior ? $"{unit_name}, sergeant of the " : $"{unit_name}, member of the ";
             chapter_role += scr_convert_company_to_string(company, true, true);
             var _detail_squad = fetch_squad(squad);
-            chapter_role += string(" {0} {1}.", squad, _detail_squad.display_name);
+            chapter_role += string(" {0} {1}.", _detail_squad.display_name, squad_identity(_detail_squad));
             chapter_role += "\nSquad cohesion " + squad_cohesion_status(_detail_squad);
             if (_detail_squad.cohesion_note != "") {
                 chapter_role += "\n" + _detail_squad.cohesion_note;

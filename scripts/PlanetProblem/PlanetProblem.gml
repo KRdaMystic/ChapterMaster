@@ -1389,7 +1389,7 @@ function PlanetProblem(_name, _timer, _data, _planet_data) : Problem(_name, _tim
             var _before = squad_cohesion_status(_squad);
             squad_cohesion_change(_squad, _wis_test[0] ? 2 : -2,
                 _wis_test[0] ? "The scouts coordinated the ambush." : "Conflicting signals spoiled the ambush.");
-            scr_event_log("", "Raider ambush at " + p_data.name() + ". " + _squad.cohesion_note
+            scr_event_log("", squad_identity(_squad) + " | Raider ambush at " + p_data.name() + ". " + _squad.cohesion_note
                 + " Cohesion " + _before + " to " + string(_squad.cohesion) + ".", system.name);
         }
 

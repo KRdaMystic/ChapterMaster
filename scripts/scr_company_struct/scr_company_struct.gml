@@ -554,9 +554,15 @@ function CompanyStruct(comp) constructor {
         draw_set_alpha(1);
         draw_set_halign(fa_center);
         var _base_x = xx + bound_width[0] + ((bound_width[1] - bound_width[0]) / 2);
-        draw_text_transformed(_base_x - 6, yy + bound_height[0] + 6, $"{_cur_squad.display_name}", 1.5, 1.5, 0);
-        if (_cur_squad.nickname != "") {
-            draw_text_transformed(_base_x, yy + bound_height[0] + 30, $"{_cur_squad.display_name}", 1.5, 1.5, 0);
+        var _callsign = squad_identity(_cur_squad);
+        var _room = bound_width[1] - bound_width[0] - 100;
+        var _fit = min(1.25, _room / max(1, string_width(_callsign)));
+        draw_set_color(c_white);
+        draw_text_transformed(_base_x, yy + bound_height[0], _callsign, _fit, _fit, 0);
+        draw_set_color(c_gray);
+        if (_callsign != _cur_squad.display_name) {
+            _fit = min(1, _room / max(1, string_width(_cur_squad.display_name)));
+            draw_text_transformed(_base_x, yy + bound_height[0] + 25, _cur_squad.display_name, _fit, _fit, 0);
         }
 
         draw_set_halign(fa_left);

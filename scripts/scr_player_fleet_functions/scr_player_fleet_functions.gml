@@ -1034,7 +1034,7 @@ function fleet_finish_voyage(_fleet) {
             var _start = _fleet.voyage_scores[i];
             var _change = _sq.cohesion - _start;
             if (_change == 0 && _sq.cohesion >= 40) continue;
-            var _line = "Company " + string(_sq.base_company) + " | " + _sq.display_name
+            var _line = "Company " + string(_sq.base_company) + " | " + squad_identity(_sq)
                 + "\nCohesion " + string(_start) + " to " + string(_sq.cohesion)
                 + " (" + (_change > 0 ? "+" : "") + string(_change) + ")";
             if (_sq.cohesion < 40) _line += "\nLow cohesion";
@@ -1276,7 +1276,7 @@ function detachment_close(_fleet, _reason) {
     for (var j = 0; j < array_length(_tour.squads); j++) {
         var _sq = fetch_squad(_tour.squads[j]);
         if (!is_struct(_sq)) continue;
-        var _line = "Company " + string(_sq.base_company) + " | " + _sq.display_name
+        var _line = "Company " + string(_sq.base_company) + " | " + squad_identity(_sq)
             + "\nCohesion " + string(_tour.initial[j]) + " to " + string(_sq.cohesion);
         if (_sq.cohesion < 40) _line += "\nRecommend a Chaplain's review.";
         array_push(_pages, _line);

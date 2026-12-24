@@ -913,7 +913,7 @@ function ground_assign(_line, _u, _column, _slot) {
         break;
     }
     if (!is_struct(_t)) {
-        _t = {group: _group, squad: _sq, title: is_struct(_sq) ? _sq.display_name : _u.role(),
+        _t = {group: _group, squad: _sq, title: is_struct(_sq) ? squad_identity(_sq) : _u.role(),
             entry: _entry, members: [], bulk: 0, vehicle: false, fought: false, reserve: false,
             bond: is_struct(_sq) ? 1 + squad_cohesion_bonus(_sq) / 100 : 1};
         if (_bike_squad && _entry == "Line") _t.title += " (on foot)";

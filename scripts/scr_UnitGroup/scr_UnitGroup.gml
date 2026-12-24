@@ -394,6 +394,7 @@ function UnitGroup(units = []) constructor {
                 _unit.squad = squad.uid;
             }
             obj_ini.squads[$ squad.uid] = squad;
+            squad_assign_identity(squad);
 
             if (squad_loadout) {
                 squad.sort_squad_loadout(!game_start, !game_start);

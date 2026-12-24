@@ -6,6 +6,83 @@ function get_squad_ids() {
     return struct_get_names(obj_ini.squads);
 }
 
+
+// A nickname is a squad honour. Keep the type label separate for roster filters.
+function squad_identity(_sq) {
+    if (struct_exists(_sq, "nickname") && is_string(_sq.nickname) && _sq.nickname != "") return _sq.nickname;
+    return _sq.display_name;
+}
+
+function squad_name_pool(_lineage) {
+    switch (_lineage) {
+        case ePROGENITOR.DARK_ANGELS:
+            return ["Vesper", "Grail", "Calix", "Vigil", "Absolution", "Censer", "Oathkeeper", "Reliquary", "Votive", "Penitent", "Matins", "Covenant"];
+        case ePROGENITOR.WHITE_SCARS:
+            return ["Sky Hunter", "Storm Rider", "Swift Arrow", "Steppe Wind", "Thunderhead", "Talon", "Sirocco", "Wind Lance", "Mistral", "Cloudbreaker", "Kestrel", "Tempest"];
+        case ePROGENITOR.SPACE_WOLVES:
+            return ["Frostfang", "Wintermane", "Stormclaw", "Icewalker", "Fen Howl", "Grimjaw", "Snowblind", "Runeclaw", "Longwinter", "Wolfheart", "Frostwake", "Skyfang"];
+        case ePROGENITOR.IMPERIAL_FISTS:
+            return ["Bulwark", "Citadel", "Rampart", "Redoubt", "Gatekeeper", "Palisade", "Bastion", "Keystone", "Vanguard", "Battlement", "Breach", "Tower"];
+        case ePROGENITOR.BLOOD_ANGELS:
+            return ["Seraph", "Chalice", "Aurelian", "Canticle", "Halo", "Gilded Wing", "Rose", "Vermilion", "Requiem", "Rapture", "Carmine", "Ascension"];
+        case ePROGENITOR.IRON_HANDS:
+            return ["Ferrum", "Cogwheel", "Cold Steel", "Piston", "Crucible", "Augur", "Helix", "Magnetar", "Tempered Will", "Tungsten", "Adamant", "Cobalt"];
+        case ePROGENITOR.ULTRAMARINES:
+            return ["Asteron", "Valerian", "Thalene", "Cassian", "Virentis", "Laureon", "Corvinus", "Vespera", "Tiberon", "Aquila", "Helion", "Cyranth"];
+        case ePROGENITOR.SALAMANDERS:
+            return ["Ember", "Pyre", "Drakeheart", "Anvil", "Cinder", "Firebrand", "Obsidian", "Forgefire", "Ashfall", "Basalt", "Coalheart", "Wyrm"];
+        case ePROGENITOR.RAVEN_GUARD:
+            return ["Nightfall", "Shrike", "Blackwing", "Veil", "Gloaming", "Wraith", "Dusk", "Rook", "Shade", "Nighthawk", "Eclipse", "Whisper"];
+    }
+    return ["Meridian", "Orion", "Solstice", "Oath", "Vigil", "Aegis", "Sentinel", "Nova", "Aquila", "Judgement", "Valor", "Dawn"];
+}
+
+function squad_assign_identity(_sq) {
+    if (is_string(_sq.nickname) && string_trim(_sq.nickname) != "") return;
+    if (!array_length(_sq.members)) return;
+    // Repeatable choice without consuming the campaign's random rolls.
+    var _seed = 0;
+    var _key = global.chapter_name + _sq.uid;
+    for (var i = 1; i <= string_length(_key); i++) {
+        _seed = (_seed * 31 + string_ord_at(_key, i)) mod 65521;
+    }
+    var _used = {};
+    var _ids = get_squad_ids();
+    for (var i = 0; i < array_length(_ids); i++) {
+        var _other = fetch_squad(_ids[i]);
+        if (is_struct(_other) && is_string(_other.nickname) && _other.nickname != "") {
+            _used[$ string_lower(string_trim(_other.nickname))] = true;
+        }
+    }
+    var _sgt = undefined;
+    for (var i = 0; i < array_length(_sq.members); i++) {
+        var _u = _sq.members[i];
+        if (!is_struct(_u) || !(_u.has_role(eROLE.SERGEANT) || _u.has_role(eROLE.VETERANSERGEANT))) continue;
+        if (!is_struct(_sgt) || _u.experience > _sgt.experience) _sgt = _u;
+    }
+    var _leader = is_struct(_sgt) ? string_trim(_sgt.name()) : "";
+    if (_leader != "" && struct_exists(_used, string_lower(_leader))) _leader = "";
+    var _pool = squad_name_pool(obj_ini.progenitor);
+    var _count = array_length(_pool);
+    var _honours = ["", "First", "Silent", "Iron", "Last", "Eternal", "Pale", "Resolute", "Hallowed", "Sable", "Golden", "Unbroken"];
+    for (var i = 0; i < array_length(_honours) * _count; i++) {
+        if (_leader != "" && ((_seed mod 2) == 0 || i == _count * 4)) {
+            _sq.nickname = _leader;
+            return;
+        }
+        var _prefix = _honours[floor(i / _count)];
+        var _candidate = (_prefix == "" ? "" : _prefix + " ") + _pool[(_seed + i) mod _count];
+        if (!struct_exists(_used, string_lower(_candidate))) {
+            _sq.nickname = _candidate;
+            return;
+        }
+    }
+    var _root = _pool[_seed mod _count];
+    var _suffix = 2;
+    while (struct_exists(_used, string_lower(_root + " " + string(_suffix)))) _suffix++;
+    _sq.nickname = _root + " " + string(_suffix);
+}
+
 function squad_count() {
     return array_length(get_squad_ids());
 }
@@ -1322,7 +1399,7 @@ function squad_cohesion_downtime(_sq) {
         squad_cohesion_change(_sq, 1, _pair + " practised covering each other's advance.");
     }
     var _delta = _sq.cohesion - _before;
-    var _note = _sq.cohesion_note + " (cohesion " + (_delta > 0 ? "+" : "") + string(_delta) + ")";
+    var _note = squad_identity(_sq) + " | " + _sq.cohesion_note + " (cohesion " + (_delta > 0 ? "+" : "") + string(_delta) + ")";
     if (instance_exists(obj_turn_end) && instance_exists(obj_turn_end.report_fleet)
         && _first.planet_location < 1 && _first.ship_location >= 0 && array_contains(obj_turn_end.report_ships, _first.ship_location)) {
         var _fleet = obj_turn_end.report_fleet;
