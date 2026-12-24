@@ -372,6 +372,8 @@ function field_team(_t, _n) {
     _t.moved = false;
     _t.fired = false;
     _t.seats = 0;
+    _t.spent = 0;
+    _t.travelled = 0;
     _t.tag = "S" + string(_n + 1);
     if (_t.vehicle) {
         _t.tag = "V" + string(_n + 1);
@@ -384,6 +386,10 @@ function field_team(_t, _n) {
     } else {
         ground_refresh(_t);
         _t.speed = _t.scouts > 0 || _t.entry == "Deep strike" ? 3 : 2;
+        if (_t.entry == "Bike") {
+            _t.speed = 5;
+            _t.tag = (_t.bike_squad ? "B" : "M") + string(_n + 1);
+        }
     }
     _t.initial = _t.hp;
 }
@@ -512,7 +518,8 @@ function field_friend(_b, _cell, _after = -1) {
 }
 
 function field_speed(_b, _t) {
-    return _t.speed + (_b.advance && _b.cycle == 1 ? 1 : 0);
+    if (_t.entry == "Bike" && _b.mode == 1) return 8;
+    return max(0, _t.speed + (_b.advance && _b.cycle == 1 ? 1 : 0) - _t.spent);
 }
 
 // Bounded flood fill. Crossing rubble costs two steps. Hostiles block transit.
@@ -520,7 +527,8 @@ function field_routes(_b, _t) {
     var _cost = array_create(96, 99);
     _cost[_t.cell] = 0;
     var _steps = [-12, -1, 1, 12];
-    var _allowance = field_speed(_b, _t);
+    // Compute boost destinations too. Normal movement still pays the route cost.
+    var _allowance = _t.entry == "Bike" ? 8 : field_speed(_b, _t);
     for (var _d = 0; _d < _allowance; _d++) {
         for (var i = 0; i < 96; i++) {
             if (_cost[i] != _d) continue;
@@ -528,7 +536,7 @@ function field_routes(_b, _t) {
                 var _j = i + _steps[k];
                 if (_j < 0 || _j >= 96 || field_distance(i, _j) != 1 || field_foe(_b, _j) >= 0) continue;
                 var _rough = _b.cells[_j] == 2 && _t.entry != "Deep strike" && _t.title != "Land Speeder";
-                _cost[_j] = min(_cost[_j], _d + (_rough ? 2 : 1));
+                _cost[_j] = min(_cost[_j], _d + (_rough ? (_t.entry == "Bike" ? 3 : 2) : 1));
             }
         }
     }
@@ -553,10 +561,11 @@ function field_next(_b, _ready) {
     _b.mode = 0;
 }
 
-// 0 normal, 1 board, 2 unload, 3 armour / jump insertion, 4 airlift.
+// 0 normal, 1 board or turbo boost, 2 unload, 3 armour / jump insertion, 4 airlift.
 function field_action(_b, _mode) {
     var _t = _b.line[_b.active];
     if (_t.fired || _t.aboard >= 0 || _t.hp <= 0) return false;
+    if (_t.entry == "Bike") return _mode == 1 && !_t.moved;
     if (_mode == 2) return _t.rider >= 0;
     if (_t.moved || _t.vehicle || _t.entry == "Walker") return false;
     if (_mode == 1) {
@@ -583,10 +592,11 @@ function field_carrier(_b, _t, _cell) {
 
 function field_legal(_b, _cell) {
     var _t = _b.line[_b.active];
-    if (_t.fired || _t.aboard >= 0 || _t.hp <= 0) return false;
+    if (_t.aboard >= 0 || _t.hp <= 0) return false;
+    if (_t.fired && (_t.entry != "Bike" || _t.moved || _b.mode != 0)) return false;
     var _d = field_distance(_t.cell, _cell);
-    if (_b.mode == 1) return field_carrier(_b, _t, _cell) >= 0;
-    if (field_foe(_b, _cell) >= 0) return _b.mode == 0 && _d <= _t.reach;
+    if (_b.mode == 1 && _t.entry != "Bike") return field_carrier(_b, _t, _cell) >= 0;
+    if (field_foe(_b, _cell) >= 0) return !_t.fired && _b.mode == 0 && _d <= _t.reach;
     if (field_friend(_b, _cell) >= 0) return false;
     if (_b.mode == 2) return _d == 1;
     if (_b.mode == 3) return _t.entry == "Teleport" || _d <= 7;
@@ -613,6 +623,8 @@ function field_attack(_b, _t, _e) {
     var _flank = field_flank(_b, _t, _e);
     var _close = field_distance(_t.cell, _e.cell) == 1;
     var _mod = _flank ? 1.5 : (field_cover(_b, _e.cell) && !_close ? 0.65 : 1);
+    var _charge = _close && _t.entry == "Bike" && _t.travelled >= 3;
+    if (_charge) _mod *= 1.25;
     if (_close && _t.shock > 0) _mod *= 1 + 0.6 * _t.shock / max(1, _t.alive);
     if (field_friend(_b, 29) >= 0) _mod += 0.1;
     if (field_friend(_b, 66) >= 0) _mod += 0.1;
@@ -628,7 +640,7 @@ function field_attack(_b, _t, _e) {
     _e.hp = max(0, _e.hp - _hit);
     _t.fired = true;
     _t.fought = true;
-    field_note(_b, _t.tag + (_flank ? " flanked " : " hit ") + _e.title + " for " + string(_hit) + (_e.hp <= 0 ? "  /  Destroyed" : ""));
+    field_note(_b, _t.tag + (_charge ? " charged " : _flank ? " flanked " : " hit ") + _e.title + " for " + string(_hit) + (_e.hp <= 0 ? "  /  Destroyed" : ""));
     _b.focus = _e.cell;
     for (var i = 0; i < array_length(_b.foes); i++) if (_b.foes[i].hp > 0) return;
     _b.over = true;
@@ -646,7 +658,7 @@ function field_order(_b, _cell) {
         return;
     }
     _b.locked = true;
-    if (_b.mode == 1) {
+    if (_b.mode == 1 && _t.entry != "Bike") {
         var _v = field_carrier(_b, _t, _cell);
         _t.aboard = _v;
         _b.line[_v].rider = _b.active;
@@ -670,8 +682,19 @@ function field_order(_b, _cell) {
     var _foe = field_foe(_b, _cell);
     if (_foe >= 0) {
         field_attack(_b, _t, _b.foes[_foe]);
-        if (!_b.over) field_next(_b, true);
+        if (!_b.over && _t.entry == "Bike" && field_speed(_b, _t) > 0) {
+            _t.moved = false;
+            field_select(_b, _b.active);
+        } else if (!_b.over) field_next(_b, true);
         return;
+    }
+    if (_t.entry == "Bike") {
+        _t.spent += _b.routes[_cell];
+        _t.travelled += field_distance(_t.cell, _cell);
+        if (_b.mode == 1) {
+            _t.fired = true;
+            field_note(_b, _t.tag + " turbo boosted. Fire forfeited.");
+        }
     }
     if (_b.mode == 4) _b.flights--;
     if (_b.mode >= 3) field_note(_b, _t.tag + (_b.mode == 4 ? " inserted by Thunderhawk." : " arrived by deep strike."));
@@ -704,6 +727,7 @@ function field_return_fire(_b, _e, _t) {
     var _hit = max(1, round(12 * _e.power * (_e.hp / _e.initial) * _cover * random_range(0.75, 1.25)
         * clamp(_b.resistance, 0.5, 1.5) * (_e.reach == 1 ? 1.4 : 1)));
     _t.fought = true;
+    if (_t.entry == "Bike" && _t.travelled >= 3 && !_close) _hit = max(1, round(_hit * 0.75));
     var _before = _t.hp;
     if (_t.vehicle) {
         _hit = max(1, round(_hit * (1 - _t.column.veh_ac[_t.slot] / 100)));
@@ -765,6 +789,8 @@ function field_enemy_turn(_b) {
         var _t = _b.line[i];
         _t.moved = false;
         _t.fired = false;
+        _t.spent = 0;
+        _t.travelled = 0;
         if (_first < 0 && _t.hp > 0 && _t.aboard < 0) _first = i;
     }
     if (_first < 0) {
@@ -980,6 +1006,7 @@ function field_draw(_b) {
         } else if (_top[i] >= 0) {
             var _a = _b.line[_top[i]];
             var _label = _a.vehicle ? _a.title : string(_a.alive) + " troops";
+            if (_a.entry == "Bike") _label = string(_a.alive) + " bikes";
             if (_a.rider >= 0) _label = "+" + _b.line[_a.rider].tag + " aboard";
             if (_counts[i] > 1) _label = string(_counts[i]) + " stacked";
             field_counter(_x, _y, _a.tag, _label, _a.hp / _a.initial, _a.fired ? _sub : _blue, _a.vehicle);
@@ -1009,6 +1036,7 @@ function field_draw(_b) {
     field_text(1180, 18, "ACTIVE FORMATION   /   " + _t.tag, 390, _blue);
     field_text(1180, 56, _t.title, 390, c_white, 1.24);
     var _detail = _t.vehicle ? "Seats " + string(_t.seats) : string(_t.alive) + " troops   /   Load " + string(_t.bulk);
+    if (_t.entry == "Bike") _detail = string(_t.alive) + " bikes   /   Twin Linked Bolters";
     if (_t.rider >= 0) _detail = _b.line[_t.rider].tag + " aboard";
     field_text(1180, 100, _detail + "   /   " + string(_t.hp) + " HP", 390, _sub);
     field_text(1180, 129, "Move " + string(field_speed(_b, _t)) + "    Range " + string(_t.reach) + "    Power " + string(round(_t.power)), 390, _sub);
@@ -1024,9 +1052,14 @@ function field_draw(_b) {
         if (_key == 3) _hint = "Round 1 only. Jump packs reach 7 steps. Terminators need a ship in orbit.";
         if (_key == 1) _hint = "Start next to a fresh Rhino or Land Raider. Terminators need a Land Raider.";
     }
+    if (_t.entry == "Bike") {
+        if (!_t.fired) _hint = "Ride 3 sectors for evasion and charge. Rough costs 3. Fire then move with spare points.";
+        if (_b.mode == 1 || _key == 1) _hint = "Turbo boost up to 8 points. No shooting this round.";
+        if (_t.fired && !_t.moved) _hint = "Hit and run. Move once with your remaining points or select another unit.";
+    }
     draw_set_color(_gold);
     draw_text_ext(1180, 182, _hint, 23, 389);
-    var _buttons = ["", "Embark", "Unload", _t.entry == "Teleport" ? "Teleport" : "Deep strike", "Thunderhawk", "Next  /  Tab", "Classic battle"];
+    var _buttons = ["", _t.entry == "Bike" ? "Turbo boost" : "Embark", "Unload", _t.entry == "Teleport" ? "Teleport" : "Deep strike", "Thunderhawk", "Next  /  Tab", "Classic battle"];
     for (var i = 1; i <= 6; i++) {
         var _x = 1180 + ((i - 1) mod 2) * 200;
         var _y = 282 + floor((i - 1) / 2) * 55;

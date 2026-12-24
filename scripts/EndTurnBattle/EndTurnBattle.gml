@@ -899,6 +899,10 @@ function ground_assign(_line, _u, _column, _slot) {
     var _jump = string_count("Jump Pack", _u.mobility_item()) > 0;
     var _bulk = max(1, _u.get_unit_size());
     var _entry = _term ? "Teleport" : (_jump ? "Deep strike" : "Line");
+    // Class preserves the squad identity. Equipment decides who can ride,
+    // including attached officers and mixed squads with missing bikes.
+    var _bike_squad = is_struct(_sq) && struct_exists(_sq, "class") && is_array(_sq.class) && array_contains(_sq.class, "bike");
+    if (_u.mobility_item() == "Bike") _entry = "Bike";
     if (_bulk >= 6) _entry = "Walker";
     var _group = is_struct(_sq) ? string(_key) : "Co " + string(_u.company) + " " + _u.role();
     var _t = undefined;
@@ -912,6 +916,8 @@ function ground_assign(_line, _u, _column, _slot) {
         _t = {group: _group, squad: _sq, title: is_struct(_sq) ? _sq.display_name : _u.role(),
             entry: _entry, members: [], bulk: 0, vehicle: false, fought: false, reserve: false,
             bond: is_struct(_sq) ? 1 + squad_cohesion_bonus(_sq) / 100 : 1};
+        if (_bike_squad && _entry == "Line") _t.title += " (on foot)";
+        _t.bike_squad = _bike_squad;
         array_push(_line, _t);
     }
     var _skill = clamp((_u.weapon_skill + _u.ballistic_skill) / 100, 0.5, 1.7);
@@ -919,6 +925,13 @@ function ground_assign(_line, _u, _column, _slot) {
     // own bearer's fire past the effective range of the rest of the team.
     var _reach = clamp(ceil(max(_u.get_weapon_one_data("range"), _u.get_weapon_two_data("range")) / 3.5), 1, 6);
     var _weapon = max(_u.get_weapon_one_data("attack"), _u.get_weapon_two_data("attack"));
+    if (_entry == "Bike") {
+        var _mounted = gear_weapon_data("weapon", "Twin Linked Bolters");
+        if (is_struct(_mounted)) {
+            _reach = max(_reach, clamp(ceil(_mounted.range / 3.5), 1, 6));
+            _weapon = max(_weapon, _mounted.attack);
+        }
+    }
     _skill *= clamp(0.75 + _weapon / 600, 0.75, 1.5);
     var _m = {reach: _reach, unit: _u, column: _column, slot: _slot, hp: _u.hp(), start: _u.hp(), maxhp: max(1, _u.max_health()),
         strength: _skill * sqrt(_bulk), scout: _u.has_role(eROLE.SCOUT), heavy: _u.has_role(eROLE.DEVASTATOR),
@@ -967,6 +980,7 @@ function ground_campaign(_line, _captain, _threat, _fort) {
     var _cunning = _captain.has_trait("cunning");
     var _start = 0;
     var _scouts = 0;
+    var _riders = 0;
     var _reserve = -1;
     var _score = -100;
     for (var i = 0; i < array_length(_line); i++) {
@@ -974,6 +988,7 @@ function ground_campaign(_line, _captain, _threat, _fort) {
         ground_refresh(_t);
         _start += _t.hp;
         _scouts += _t.scouts;
+        if (_t.entry == "Bike") _riders += _t.alive;
         var _rank = _t.shock - _t.heavy - _t.scouts + _t.power * 0.05;
         if (array_length(_line) >= 3 && _rank > _score) {
             _reserve = i;
@@ -981,8 +996,9 @@ function ground_campaign(_line, _captain, _threat, _fort) {
         }
     }
     if (_reserve >= 0) _line[_reserve].reserve = true;
-    var _intel = random(1) < min(0.95, 0.28 + 0.07 * _scouts + (_cunning ? 0.25 : 0));
+    var _intel = random(1) < min(0.95, 0.28 + 0.07 * _scouts + min(0.2, 0.03 * _riders) + (_cunning ? 0.25 : 0));
     var _report = _intel ? "Recon found a flank." : "Enemy screened.";
+    if (_riders > 0) _report += " Bike recon: " + string(_riders) + ".";
     var _wins = 0;
     var _retreat = false;
     var _phases = ["Opening fire", "Assault", "Consolidation"];
@@ -994,24 +1010,36 @@ function ground_campaign(_line, _captain, _threat, _fort) {
             _reserve = -1;
         }
         var _power = 0;
+        var _screen = 0;
         for (var i = 0; i < array_length(_line); i++) {
             var _t = _line[i];
             if (_t.reserve || _t.hp <= 0) continue;
             _t.fought = true;
             var _specialists = _phase == 0 ? _t.heavy : (_phase == 1 ? _t.shock : _t.scouts);
-            _power += _t.power * (1 + 0.65 * _specialists / max(1, _t.alive));
+            var _factor = 1 + 0.65 * _specialists / max(1, _t.alive);
+            if (_t.entry == "Bike") {
+                _screen += _t.alive;
+                if (_phase == 1 && _intel) _factor += 0.25;
+                if (_phase == 2 && _wins > 0) _factor += 0.3;
+            }
+            _power += _t.power * _factor;
         }
         _power *= _lead * (1 + 0.05 * _fort) * (_intel ? 1.18 : 1);
         var _odds = _power / (_power + _opposition);
         var _success = _power > 0 && random(1) < _odds;
         if (_success) _wins++;
         _report += " " + _phases[_phase] + (_success ? " held." : " repulsed.");
+        if (_screen > 0 && _phase == 1 && _intel) _report += " Bikes flanked.";
+        if (_screen > 0 && _phase == 2 && _success && _wins > 1) _report += " Bikes pursued.";
         _opposition *= _success ? 0.76 : 1.12;
         var _left = 0;
+        var _mobile = 0;
         for (var i = 0; i < array_length(_line); i++) {
             var _t = _line[i];
             if (!_t.reserve) {
                 var _risk = (1 - _odds) * (_success ? 0.14 : 0.34) / _t.bond;
+                if (_t.entry == "Bike") _risk *= 0.8;
+                else if (!_success) _risk *= 1 - min(0.2, _screen * 0.025);
                 for (var j = 0; j < array_length(_t.members); j++) {
                     var _m = _t.members[j];
                     if (_m.hp <= 0 || random(1) >= _risk) continue;
@@ -1020,8 +1048,10 @@ function ground_campaign(_line, _captain, _threat, _fort) {
                 ground_refresh(_t);
             }
             _left += _t.hp;
+            if (_t.entry == "Bike" && !_t.reserve) _mobile += _t.alive;
         }
         if (_left <= _start * (_guard ? 0.65 : 0.4)) {
+            if (_mobile > 0) _report += " Bikes covered withdrawal.";
             _report += " Force health " + string(round(100 * _left / max(1, _start))) + "%. Returning home.";
             _retreat = true;
             break;
