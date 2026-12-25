@@ -1068,36 +1068,13 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
     };
 
     static weapon_viable = function(new_weapon, quality) {
-        viable = true;
-        qual_string = quality;
-        if (scr_item_count(new_weapon, quality) > 0) {
-            var exp_require = gear_weapon_data("weapon", new_weapon, "req_exp", false, quality);
-            if (exp_require > experience) {
-                viable = false;
-                qual_string = "exp_low";
-            }
-            quality = scr_add_item(new_weapon, -1, quality);
-            if (quality == NO_ITEM_IN_ARMOURY) {
-                return [
-                    false,
-                    NO_ITEM_IN_ARMOURY,
-                ];
-            }
-            qual_string = quality != undefined ? quality : "standard";
-        } else {
-            viable = false;
-            qual_string = NO_ITEM_IN_ARMOURY;
-        }
-        if (new_weapon == "Company Standard") {
-            if (role() != obj_ini.player_role_data[eROLE.ANCIENT].role) {
-                viable = false;
-                qual_string = "wrong_role";
-            }
-        }
-        return [
-            viable,
-            qual_string,
-        ];
+        // Validate before withdrawing stock. A rejected candidate costs nothing.
+        if (new_weapon == "Company Standard" && !has_role(eROLE.ANCIENT)) return [false, "wrong_role"];
+        if (scr_item_count(new_weapon, quality) <= 0) return [false, NO_ITEM_IN_ARMOURY];
+        if (gear_weapon_data("weapon", new_weapon, "req_exp", false, quality) > experience) return [false, "exp_low"];
+        var _issued = scr_add_item(new_weapon, -1, quality);
+        if (_issued == NO_ITEM_IN_ARMOURY) return [false, NO_ITEM_IN_ARMOURY];
+        return [true, _issued ?? "standard"];
     };
 
     static weapon_two = function(raw = false) {

@@ -89,32 +89,156 @@ function squad_count() {
 
 // constructor for new squad
 
-/* okay so basically this function loops through a given company and attempts to sort the units in the company not in a squad already into 
-the requested squad type , if the squad is not possible it will  not be made*/
-// squad_type: the type of squad to be created as a string to access the correct key in obj_ini.squad_types
-// company : the company you wish to create the squad in (int)
-//squad_loadout: true if you want to use the squad loadout sorting algorithem to re-equip the squad in accordance with the squad type loadout
+// Separate the template's support pools from ordinary weapon rolls. Work on a
+// copy so a small squad never changes the quotas for another squad or save.
+function squad_support_plan(_type, _role, _source) {
+    var _rid;
+    var _second = false;
+    var _keep = 0;
+    var _pack = false;
+    switch (_type) {
+        case "tactical_squad": _rid = eROLE.TACTICAL; _pack = true; break;
+        case "devastator_squad": _rid = eROLE.DEVASTATOR; _pack = true; break;
+        case "veteran_squad": _rid = eROLE.VETERAN; _keep = 1; _pack = true; break;
+        case "scout_squad": _rid = eROLE.SCOUT; _keep = 1; break;
+        case "terminator_squad": _rid = eROLE.TERMINATOR; _keep = 1; _second = true; break;
+        case "breacher_squad": _rid = eROLE.TACTICAL; break;
+        case "assault_squad": _rid = eROLE.ASSAULT; _second = true; break;
+        case "bike_squad": _rid = eROLE.ASSAULT; break;
+        default: return undefined;
+    }
+    var _rd = obj_ini.player_role_data[_rid];
+    if (_role != _rd.role) return undefined;
+    var _base = variable_clone(_source);
+    var _slot = _second ? "wep2" : "wep1";
+    var _groups = [];
+    var _ordinary = [_second ? _rd.wep2 : _rd.wep1, ""];
+    if (_type == "bike_squad") {
+        _groups = [[global.weapon_list_ranged_special, 2]];
+    } else {
+        if (!is_struct(_base[$ "option"])) return undefined;
+        var _items = _base.option[$ _slot];
+        if (!is_array(_items) || array_length(_items) <= _keep) return undefined;
+        for (var i = 0; i < array_length(_items); i++) {
+            var _entry = _items[i];
+            if (!is_array(_entry[0])) return undefined;
+            if (i < _keep) {
+                _ordinary = array_concat(_ordinary, _entry[0]);
+            } else {
+                array_push(_groups, _entry);
+            }
+        }
+        array_resize(_items, _keep);
+        _base.option[$ _slot] = _items;
+        if (_keep > 0) {
+            _base.option[$ _slot][0][1] = _source.option[$ _slot][0][1] + _groups[0][1] + (array_length(_groups) > 1 ? _groups[1][1] : 0);
+        } else if (is_struct(_base[$ "required"]) && struct_exists(_base.required, _slot)) {
+            var _standard = _base.required[$ _slot];
+            array_push(_ordinary, _standard[0]);
+            _base.required[$ _slot][1] = "max";
+        }
+    }
+    return {base_load: _base, pools: _groups, ordinary: _ordinary, second: _second, pack: _pack, kind: _type};
+}
 
-/*
-        squad guidance
-            define a role that can exist in a squad by defining 
-            [<role>, {
-                "max":<maximum number of this role allowed in squad>
-                "min":<minimum number of this role required in squad>
-                }
-            ]
-            by adding "loadout" as a key to the role struct e.g {"min":1,"max":1,"loadout":{}}
-                a default or optional loadout can be created for the given role in the squad
-            "loadout" has two possible keys "required" and "option"
-            a required loadout always follows this syntax <loadout_slot>:[<loadout_item>,<required number>]
-                so "wep1":["Bolter",4], will mean four marines are always equipped with 4 bolters in the wep1 slot
+function squad_support_fits(_u, _weapon, _second) {
+    var _data = gear_weapon_data("weapon", _weapon);
+    if (!is_struct(_data) || _data.req_exp > _u.experience) return false;
+    if (_data.has_tag("terminator_only")) {
+        var _armour = _u.get_armour_data();
+        if (!is_struct(_armour) || !_armour.has_tag("terminator")) return false;
+    }
+    var _other = _second ? _u.get_weapon_one_data("ranged_hands") : _u.get_weapon_two_data("ranged_hands");
+    if (_other + _data.ranged_hands > _u.hands_limit(false)[0]) return false;
+    _other = _second ? _u.get_weapon_one_data("melee_hands") : _u.get_weapon_two_data("melee_hands");
+    return _other + _data.melee_hands <= _u.hands_limit(true)[0];
+}
 
-            option loadouts follow the following syntax <loudout_slot>:[[<loadout_item_list>],<allowed_number>]
-                for example [["Flamer", "Meltagun"],1], means the role can have a max of one flamer or meltagun
-                    [["Plasma Pistol","Bolt Pistol"], 4] means the role can have a mix of 4 plasma pistols and bolt pistols on top
-                        of all required loadout options
+// Keep existing specialists. Reserve one weapon slot per bearer, and try the
+// complete weighted list before giving up on a marine or drawing any stock.
+function squad_support_issue(_plan, _line, _from, _to) {
+    var _n = array_length(_line);
+    if (_n < 2) return 0;
+    var _used = [];
+    var _held = array_create(array_length(_plan.pools), 0);
+    var _weapons = [];
+    var _issued = 0;
+    var _second = _plan.second;
+    var _budget = max(1, floor(_n / (_plan.kind == "devastator_squad" ? 2 : 4)));
+    for (var i = 0; i < _n; i++) {
+        var _u = _line[i];
+        var _current = _second ? _u.weapon_two() : _u.weapon_one();
+        for (var j = 0; j < array_length(_plan.pools); j++) {
+            if (!array_contains(_plan.pools[j][0], _current)) continue;
+            _held[j]++;
+            array_push(_used, _u.uid);
+            array_push(_weapons, _current);
+            break;
+        }
+    }
+    if (array_length(_used) >= _budget) return 0;
+    var _ranked = array_shuffle(_line);
+    array_sort(_ranked, function(_a, _b) {
+        return (_b.ballistic_skill - _a.ballistic_skill) * 1000 + _b.experience - _a.experience;
+    });
+    for (var j = 0; j < array_length(_plan.pools); j++) {
+        var _pool = _plan.pools[j];
+        var _pack = _plan.pack && array_length(_pool) > 2 && is_struct(_pool[2]) && _pool[2][$ "mobi"] == "Heavy Weapons Pack";
+        var _choices = array_shuffle(_pool[0]);
+        for (var i = 0; i < _n && _held[j] < _pool[1] && array_length(_used) < _budget; i++) {
+            var _u = _ranked[i];
+            if (array_contains(_used, _u.uid)) continue;
+            var _current = _second ? _u.weapon_two(true) : _u.weapon_one(true);
+            if (!is_string(_current) || !array_contains(_plan.ordinary, _current)) continue;
+            if (_plan.kind == "assault_squad" && _u.weapon_one() == "Eviscerator") continue;
+            if (_plan.kind == "bike_squad" && _u.mobility_item() != "Bike") continue;
+            var _need_pack = _pack && _u.mobility_item() != "Heavy Weapons Pack";
+            if (_need_pack && (_u.mobility_item(true) != "" || (_from && scr_item_count("Heavy Weapons Pack") < 1))) continue;
+            var _pick = "";
+            for (var k = 0; k < array_length(_choices); k++) {
+                var _weapon = _choices[k];
+                if (_from && scr_item_count(_weapon) < 1) continue;
+                if (!squad_support_fits(_u, _weapon, _second)) continue;
+                _pick = _weapon;
+                if (!array_contains(_weapons, _weapon)) break;
+            }
+            if (_pick == "") continue;
+            if (_need_pack && !_u.update_mobility_item("Heavy Weapons Pack", _from, _to).success) continue;
+            var _res = _second ? _u.update_weapon_two(_pick, _from, _to) : _u.update_weapon_one(_pick, _from, _to);
+            if (!_res.success) {
+                if (_need_pack) _u.update_mobility_item("", false, _from);
+                continue;
+            }
+            array_push(_used, _u.uid);
+            array_push(_weapons, _pick);
+            _held[j]++;
+            _issued++;
+        }
+    }
+    return _issued;
+}
 
-    */
+function company_supply_support(_company) {
+    var _ids = get_squad_ids();
+    var _issued = 0;
+    for (var i = 0; i < array_length(_ids); i++) {
+        var _sq = fetch_squad(_ids[i]);
+        if (_sq.base_company != _company || _sq.assignment != "none" || !_sq.allow_bulk_swap) continue;
+        var _members = _sq.get_members(true);
+        if (!_members.number() || !_sq.squad_loci().same_system) continue;
+        var _def = obj_ini.squad_types[$ _sq.type];
+        var _roles = struct_get_names(_def);
+        for (var j = 0; j < array_length(_roles); j++) {
+            var _role = _roles[j];
+            var _entry = _def[$ _role];
+            if (!is_struct(_entry) || !struct_exists(_entry, "loadout")) continue;
+            var _plan = squad_support_plan(_sq.type, _role, _entry.loadout);
+            if (is_struct(_plan)) _issued += squad_support_issue(_plan, _members.get_from({role: _role}, false), true, true);
+        }
+    }
+    return _issued;
+}
+
 function SquadEquipmentSorting(squad, from_armoury = true, to_armoury = true) constructor {
     self.target_squad = squad;
     self.from_armoury = from_armoury;
@@ -200,30 +324,18 @@ function SquadEquipmentSorting(squad, from_armoury = true, to_armoury = true) co
                     _item_to_add = _optionals_equipment;
                 }
 
-                // this ensures a marine never gets overloaded with an overly bulky weapon loadout
-                if (current_load_slot == "wep1") {
-                    var _return_item = _unit.weapon_one();
-                    _unit.update_weapon_one(_item_to_add, from_armoury, to_armoury);
-                    _unit.ranged_attack();
-                    _unit.melee_attack();
-                    if ((_unit.encumbered_ranged || _unit.encumbered_melee) && !_is_equipment_set) {
-                        _unit.update_weapon_one(_return_item, from_armoury, to_armoury);
-                        continue;
-                    }
-                } else if (current_load_slot == "wep2") {
-                    var _return_item = _unit.weapon_two();
-                    _unit.update_weapon_two(_item_to_add, from_armoury, to_armoury);
-                    _unit.ranged_attack();
-                    _unit.melee_attack();
-                    if ((_unit.encumbered_ranged || _unit.encumbered_melee) && !_is_equipment_set) {
-                        _unit.update_weapon_two(_return_item, from_armoury, to_armoury);
-                        continue;
-                    }
+                // Do not remove a relic or draw a weapon merely to test its weight.
+                if (current_load_slot == "wep1" || current_load_slot == "wep2") {
+                    var _second = current_load_slot == "wep2";
+                    var _old = _second ? _unit.weapon_two(true) : _unit.weapon_one(true);
+                    if (!is_string(_old)) continue;
+                    if (_item_to_add != _old && !_is_equipment_set && !squad_support_fits(_unit, _item_to_add, _second)) continue;
                 }
                 var _opt_load_out = {};
                 _opt_load_out[$ current_load_slot] = _item_to_add;
                 _unit.alter_equipment(_opt_load_out, from_armoury, to_armoury);
-                _optional_load_data[1]++;
+                if (!_unit.has_equipped(_opt_load_out)) continue;
+                _optional_load_data[2]++;
                 if (_is_equipment_set) {
                     var _equip_set_data = _optional_load_data[3];
                     if (is_struct(_equip_set_data)) {
@@ -275,6 +387,8 @@ function SquadEquipmentSorting(squad, from_armoury = true, to_armoury = true) co
         }
 
         var _loudout_data = current_unit_squad_data[$ "loadout"];
+        var _support = squad_support_plan(squad_type, unit_role, _loudout_data);
+        if (is_struct(_support)) _loudout_data = _support.base_load;
         //find out if the _unit type for the squad has optional equipment thresholds
         if (struct_exists(_loudout_data, "option")) {
             structure_role_optional_loadout(_loudout_data[$ "option"]);
@@ -289,6 +403,9 @@ function SquadEquipmentSorting(squad, from_armoury = true, to_armoury = true) co
         for (var i = 0; i < 5; i++) {
             current_load_slot = global.unit_equip_slots[i];
             equip_loudouts_specific_equip_slot();
+        }
+        if (is_struct(_support)) {
+            squad_support_issue(_support, members_UnitGroup.get_from({role: unit_role}, false), from_armoury, to_armoury);
         }
     };
 }
@@ -367,7 +484,7 @@ function UnitSquad(squad_type = undefined, company = 0) constructor {
         var unit_type_count = array_length(squad_unit_types);
         for (var i = 0; i < unit_type_count; i++) {
             _wanted_unit_role = squad_unit_types[i];
-            if (_wanted_unit_role == "type_data") {
+            if (_wanted_unit_role == "type_data" || _wanted_unit_role == "loadout") {
                 array_delete(squad_unit_types, i, 1);
                 unit_type_count--;
                 i--;
@@ -433,7 +550,7 @@ function UnitSquad(squad_type = undefined, company = 0) constructor {
         var unit_type_count = array_length(squad_unit_types);
         for (var i = unit_type_count - 1; i >= 0; i--) {
             var _wanted_unit_role = squad_unit_types[i];
-            if (_wanted_unit_role == "type_data") {
+            if (_wanted_unit_role == "type_data" || _wanted_unit_role == "loadout") {
                 array_delete(squad_unit_types, i, 1);
                 continue;
             }
@@ -767,7 +884,161 @@ function UnitSquad(squad_type = undefined, company = 0) constructor {
 // creates the origional distribution of squads accross the chapter
 // lots of room for customisation of different chapters here
 
+// Count squads, not the individual marines sharing each squad ID.
+function company_mix_counts(_index) {
+    var _counts = {};
+    var _keys = struct_get_names(_index);
+    for (var i = 0; i < array_length(_keys); i++) {
+        var _key = _keys[i];
+        _counts[$ _key] = array_length(_index[$ _key]);
+    }
+    return _counts;
+}
+
+// Meet required minima first. The smallest next midpoint wins each weighted
+// seat, so batches of one give the same result as forming a whole company.
+function company_mix_next(_rows, _counts, _blocked) {
+    var _best = "";
+    var _score = 0;
+    for (var i = 0; i < array_length(_rows); i++) {
+        var _row = _rows[i];
+        var _key = _row.squad;
+        if (struct_exists(_blocked, _key) || !struct_exists(obj_ini.squad_types, _key)) continue;
+        var _n = _counts[$ _key] ?? 0;
+        if (_row[$ "require"] == true) {
+            if (_n < _row.min_count) return _key;
+            continue;
+        }
+        var _weight = _row[$ "proportion"] ?? 0;
+        if (_weight <= 0) continue;
+        var _next = (2 * _n + 1) / _weight;
+        if (_best == "" || _next < _score) {
+            _score = _next;
+            _best = _key;
+        }
+    }
+    return _best;
+}
+
+// Use the underlying marine roles. Bikes draw from Assault, Breachers from
+// Tactical, and both Terminator variants share a single promotion.
+function company_line_options(_plan, _index, _strict, _exp) {
+    var _ids = [eROLE.TACTICAL, eROLE.ASSAULT, eROLE.DEVASTATOR, eROLE.TERMINATOR, eROLE.SCOUT, eROLE.VETERAN];
+    var _counts = company_mix_counts(_index);
+    var _blocked = {};
+    var _options = [];
+    var _seen = [];
+    var _rows = is_struct(_plan) ? _plan.squads : [];
+    while (true) {
+        var _key = company_mix_next(_rows, _counts, _blocked);
+        var _fallback = _key == "";
+        if (_fallback && _strict && is_struct(_plan)) break;
+        if (!_fallback) {
+            _blocked[$ _key] = true;
+            if (_key == "command_squad") continue;
+        }
+        for (var i = 0; i < array_length(_ids); i++) {
+            var _rid = _ids[i];
+            var _rd = obj_ini.player_role_data[_rid];
+            if (!_rd.available_to_player || array_contains(_seen, _rd.role)) continue;
+            var _label = "";
+            if (!_fallback) {
+                var _def = obj_ini.squad_types[$ _key];
+                if (!struct_exists(_def, _rd.role) || _def[$ _rd.role].max <= 0) continue;
+                _label = _def.type_data.display_data;
+            }
+            var _elite = _rid == eROLE.VETERAN || _rid == eROLE.TERMINATOR;
+            array_push(_options, {name: _rd.role, role_id: _rid, squad_label: _label,
+                exp: _strict ? (_elite ? max(100, _exp) : _exp) : 0});
+            array_push(_seen, _rd.role);
+        }
+        if (_fallback) break;
+    }
+    return _options;
+}
+
+// Only change a squad's specialisation when its entire roster fits as-is.
+// Never manufacture promotions or remove a marine to meet a ratio.
+function company_mix_fits(_sq, _key) {
+    var _def = obj_ini.squad_types[$ _key];
+    var _tally = {};
+    for (var i = 0; i < array_length(_sq.members); i++) {
+        var _role = _sq.members[i].role();
+        if (!struct_exists(_def, _role)) return false;
+        _tally[$ _role] = (_tally[$ _role] ?? 0) + 1;
+    }
+    var _keys = struct_get_names(_def);
+    for (var i = 0; i < array_length(_keys); i++) {
+        var _name = _keys[i];
+        var _slot = _def[$ _name];
+        if (!is_struct(_slot) || !struct_exists(_slot, "min")) continue;
+        var _n = _tally[$ _name] ?? 0;
+        if (_n < _slot.min || _n > _slot.max) return false;
+    }
+    return true;
+}
+
+function company_apply_mix(_company, _rows) {
+    var _ids = get_squad_ids();
+    var _pool = [];
+    var _counts = {};
+    var _blocked = {command_squad: true};
+    var _changed = 0;
+    for (var i = 0; i < array_length(_ids); i++) {
+        var _sq = fetch_squad(_ids[i]);
+        if (_sq.base_company != _company || _sq.base == "command" || !array_length(_sq.get_members())) continue;
+        if (_sq.assignment != "none" || !_sq.squad_loci().same_system) {
+            _counts[$ _sq.type] = (_counts[$ _sq.type] ?? 0) + 1;
+        } else {
+            array_push(_pool, _sq);
+        }
+    }
+    while (array_length(_pool) > 0) {
+        var _key = company_mix_next(_rows, _counts, _blocked);
+        if (_key == "") break;
+        var _pick = -1;
+        for (var j = 0; j < array_length(_pool); j++) {
+            if (_pool[j].type == _key) {
+                _pick = j;
+                break;
+            }
+            if (_pick < 0 && company_mix_fits(_pool[j], _key)) _pick = j;
+        }
+        if (_pick < 0) {
+            _blocked[$ _key] = true;
+            continue;
+        }
+        var _sq = _pool[_pick];
+        array_delete(_pool, _pick, 1);
+        _counts[$ _key] = (_counts[$ _key] ?? 0) + 1;
+        if (_sq.type == _key) continue;
+        _sq.class = [];
+        _sq.change_type(_key);
+        _sq.sort_squad_loadout(true, true);
+        _changed++;
+    }
+    return _changed;
+}
+
+function company_form_reserves(_company, _rows) {
+    var _roster = collect_company(_company);
+    var _reserve = _roster.get_from({squadless: true});
+    if (_reserve.number() == 0) return 0;
+    var _before = _roster.count_squads("all", true);
+    var _empty = {};
+    var _ids = get_squad_ids();
+    for (var i = 0; i < array_length(_ids); i++) {
+        var _sq = fetch_squad(_ids[i]);
+        if (_sq.base_company != _company || _sq.assignment != "none" || array_length(_sq.members) > 0) continue;
+        if (!struct_exists(_empty, _sq.type)) _empty[$ _sq.type] = [];
+        array_push(_empty[$ _sq.type], _sq);
+    }
+    _reserve.organise_by_template({company: _company, squads: _rows}, _roster.index_squads(), _empty, false);
+    return array_length(_roster.count_squads("all", true)) - array_length(_before);
+}
+
 function get_compay_squad_arrangement(company) {
+    if (!struct_exists(obj_ini.chapter_squad_arrangement, "companies")) return undefined;
     var _comp_datas = obj_ini.chapter_squad_arrangement.companies;
     for (var i = 0; i < array_length(_comp_datas); i++) {
         if (_comp_datas[i].company == company) {
@@ -785,14 +1056,13 @@ function ProportionalSquadEditor(data) constructor {
         box.draw();
         proportion_val_shift.draw();
         squad_title.draw();
-        required_squad.proportion = max(proportion_val_shift.current_value, 1);
+        required_squad.proportion = max(proportion_val_shift.current_value, 0);
         if (delete_button.draw()) {
             for (var i = 0; i < array_length(arrangement); i++) {
                 var _squad = arrangement[i];
                 if (!struct_exists(_squad, "require") || _squad.require != true) {
                     if (required_squad.squad == _squad.squad) {
                         array_delete(arrangement, i, 1);
-                        deleted = true;
                         deleted = true;
                         break;
                     }
@@ -831,7 +1101,12 @@ function RequireSquadEditor(data) constructor {
 
 function SquadArrangementEditor(company) constructor {
     self.company = company;
-    arrangement = get_compay_squad_arrangement(company).squads;
+    var _plan = get_compay_squad_arrangement(company);
+    if (!is_struct(_plan)) {
+        _plan = {company: company, squads: []};
+        array_push(obj_ini.chapter_squad_arrangement.companies, _plan);
+    }
+    arrangement = _plan.squads;
     squads = obj_ini.squad_types;
 
     // --- layout constants (all derived from required_editor_box) ---
@@ -977,7 +1252,7 @@ function SquadArrangementEditor(company) constructor {
             current_value: required_squad.proportion,
             x1: _cx,
             y1: proportional_y + 25,
-            min_clamp: 1,
+            min_clamp: 0,
             max_clamp: 50,
         });
 
@@ -1070,6 +1345,18 @@ function SquadArrangementEditor(company) constructor {
         }
     };
 
+    mix_button = new UnitButtonObject({
+        style: "pixel", label: "Apply squad mix", set_width: true,
+        x1: proportional_picker_x() + column_w + column_gap, y1: y_top, w: column_w,
+        tooltip: "Refit compatible squads from the armoury and form squads from unassigned marines. Keeps existing members, names and cohesion."
+    });
+    supply_button = new UnitButtonObject({
+        style: "pixel", label: "Issue support weapons", set_width: true,
+        x1: mix_button.x1, y1: mix_button.y2 + 42, w: column_w,
+        tooltip: "Fill special and heavy weapon vacancies from the armoury. Keeps existing specialists and skips squads with mass equip disabled."
+    });
+    mix_result = "";
+
     // --- labels ---
 
     required_string = new ReactiveString("Required Squads", required_editor_box.x1, y_top - 30, {
@@ -1077,7 +1364,7 @@ function SquadArrangementEditor(company) constructor {
     });
 
     proportional_string = new ReactiveString("Proportional Squads", proportional_editor_x(), y_top - 30, {
-        tooltip: "Proportional Squads will be built proportionally to other proportional squads — e.g. if Tactical is 1 and Bikers is 2, the system will make 2 Biker squads for every 1 Tactical squad",
+        tooltip: "Weights guide promotions and new squads. Set 0 to disable a type. A 1:2 Tactical to Bike mix needs Tactical and Assault marines respectively.",
     });
 
     // --- add buttons (top of their picker column, y tracks below last editor on reset) ---
@@ -1111,6 +1398,23 @@ function SquadArrangementEditor(company) constructor {
         var _reset_required_structs = false;
         var _reset_proportional_structs = false;
 
+        if (mix_button.draw()) {
+            var _changed = company_apply_mix(self.company, arrangement);
+            var _formed = company_form_reserves(self.company, arrangement);
+            mix_result = $"Refitted: {_changed}   Formed: {_formed}";
+        }
+        if (supply_button.draw()) {
+            var _issued = company_supply_support(self.company);
+            mix_result = $"Weapons issued: {_issued}";
+        }
+        if (mix_result != "") {
+            add_draw_return_values();
+            draw_set_font(cjk_font(fnt_40k_12));
+            draw_set_halign(fa_left);
+            draw_set_color(CM_GREEN_COLOR);
+            draw_text(mix_button.x1, mix_button.y2 + 8, mix_result);
+            pop_draw_return_values();
+        }
         required_string.draw();
         for (var i = 0; i < array_length(required_types); i++) {
             var _squad = required_types[i];
