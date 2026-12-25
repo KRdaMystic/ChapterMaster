@@ -14,6 +14,7 @@ function fleet_ensure_command_state(_fleet) {
     if (!variable_instance_exists(_fleet, "command_start")) _fleet.command_start = "";
     if (!variable_instance_exists(_fleet, "command_end")) _fleet.command_end = "";
     if (!variable_instance_exists(_fleet, "command_backup")) _fleet.command_backup = false;
+    if (!variable_instance_exists(_fleet,"strike_policy") || !array_contains([0,1,2],_fleet.strike_policy)) _fleet.strike_policy = 2;
     if (!variable_instance_exists(_fleet, "auto_battle_mode")) _fleet.auto_battle_mode = 0;
     if (!variable_instance_exists(_fleet, "deployment")) _fleet.deployment = 0;
     if (!variable_instance_exists(_fleet, "recall_order")) _fleet.recall_order = "";
@@ -893,8 +894,9 @@ function fleet_command_tick(_fleet) {
             _seek = true;
         }
     }
-    // Stay in orbit while a delegated landing party is fighting.
-    if ((_seek || (_fleet.auto_battle_mode & 2) != 0) && _fleet.action == "" && instance_exists(_fleet.orbiting)
+    // An objective owns only op_party (checked above). Historical ship IDs
+    // belong to patrols and must never veto a recall or a new objective.
+    if (!_seek && _fleet.recall_order == "" && _fleet.command_patrol && (_fleet.auto_battle_mode & 2) != 0 && _fleet.action == "" && instance_exists(_fleet.orbiting)
         && detachment_has_landing_party(_fleet)) {
         detachment_hold(_fleet, "Recover ground forces before departure");
         return;
@@ -1397,6 +1399,10 @@ function detachment_order_menu(_fleet, _left, _y, _span) {
             return;
         }
     }
+    var _doctrines = ["Ask me", "Cautious", "Delegate"];
+    if (point_and_click(draw_unit_buttons([_left,_y+478], "Strikes: " + _doctrines[_fleet.strike_policy], [1,1], c_blue))) {
+        _fleet.strike_policy = (_fleet.strike_policy + 1) mod 3;
+    }
     var _help = "Clear hostile fleets and worlds, defend Imperial worlds, or answer a Beast Hunt or training request.";
     if (detachment_standing_order(_fleet)) {
         _help = "Choose Here or send the whole fleet to its first system. The Captain seeks new targets until recalled. Set a tour limit in Dispatches.";
@@ -1422,11 +1428,14 @@ function detachment_recover(_fleet) {
     var _ships = _fleet.full_ship_array();
     for (var i = array_length(_fleet.op_party) - 1; i >= 0; i--) {
         var _u = fetch_unit_uid(_fleet.op_party[i]);
-        if (is_struct(_u) && _u.planet_location > 0) {
-            if (_u.location_string != _fleet.op_system || _u.job != "none" || _u.assignment() != "none") continue;
+        if (is_struct(_u) && _u.hp() > 0 && _u.planet_location == _fleet.op_planet && _u.planet_location > 0
+            && (_u.location_string == _fleet.op_system || (_u.location_string == "home" && obj_ini.home_name == _fleet.op_system))) {
+            if (_u.job != "none" || _u.assignment() != "none") continue;
             for (var j = 0; j < array_length(_ships); j++) {
                 var _s = _ships[j];
-                if (_s < 0 || obj_ini.ship_location[_s] != _fleet.op_system) continue;
+                if (_s < 0 || obj_ini.ship_hp[_s] <= 0) continue;
+                var _loc = obj_ini.ship_location[_s];
+                if (_loc != _fleet.op_system && !(_loc == "home" && obj_ini.home_name == _fleet.op_system)) continue;
                 if (obj_ini.ship_carrying[_s] + _u.get_unit_size() > obj_ini.ship_capacity[_s]) continue;
                 _u.load_marine(_s, _fleet.orbiting);
                 if (_u.planet_location < 1) break;
@@ -1509,7 +1518,7 @@ function detachment_ground_target(_star, _relief) {
         var _imperial = _star.p_owner[p] >= eFACTION.PLAYER && _star.p_owner[p] <= eFACTION.ECCLESIARCHY;
         if (_relief && !_imperial) continue;
         var _world = _star.get_planet_data(p);
-        if (_world.has_problem("chaos_lord_meeting") || _star.p_demons[p] > 0) {
+        if (_world.has_problem("chaos_lord_meeting") || (_star.p_demons[p] > 0 && !strike_host(_star,p))) {
             _best.blocked = true;
             continue;
         }

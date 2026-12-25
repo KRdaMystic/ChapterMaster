@@ -1,5 +1,5 @@
-#macro PLANET_SLOT_COUNT 5
-#macro STAR_INSTANCE_INDEX 5
+#macro PLANET_SLOT_COUNT PLANET_ARRAY_SIZE
+#macro STAR_INSTANCE_INDEX PLANET_SLOT_COUNT
 #macro VEHICLE_MAINTENANCE_SMALL 0.2
 #macro VEHICLE_MAINTENANCE_BIG 1
 #macro VEHICLE_REPAIR_SMALL 0.2
@@ -33,11 +33,11 @@ function calculate_full_chapter_spread() {
                 var _unit = fetch_unit([company, v]);
                 var _mar_loc = _unit.marine_location();
                 forge_equipment_maintenance += _unit.equipment_maintenance_burden();
-                var _is_tech = _unit.IsSpecialist(SPECIALISTS_TECHS);
+                var _is_tech = _unit.IsSpecialist(SPECIALISTS_TECHS) && !_unit.in_jail() && _unit.hp() > 0;
                 if (_is_tech) {
                     add_forge_points_to_stack(_unit);
                 }
-                var is_healer = ((_unit.IsSpecialist(SPECIALISTS_APOTHECARIES, true) && _unit.gear() == "Narthecium") || (_unit.role() == "Sister Hospitaler")) && _unit.hp() >= 10;
+                var is_healer = ((_unit.IsSpecialist(SPECIALISTS_APOTHECARIES, true) && _unit.gear() == "Narthecium") || (_unit.role() == "Sister Hospitaler")) && _unit.hp() >= 10 && !_unit.in_jail();
                 if (is_healer) {
                     add_apoth_points_to_stack(_unit);
                 }
@@ -61,27 +61,9 @@ function calculate_full_chapter_spread() {
                 }
                 if (key_val != "") {
                     if (!struct_exists(_unit_spread, key_val)) {
-                        _unit_spread[$ key_val] = [
-                            [],
-                            [],
-                            [],
-                            [],
-                            [],
-                        ];
-                        _tech_spread[$ key_val] = [
-                            [],
-                            [],
-                            [],
-                            [],
-                            [],
-                        ];
-                        _apoth_spread[$ key_val] = [
-                            [],
-                            [],
-                            [],
-                            [],
-                            [],
-                        ];
+                        _unit_spread[$ key_val] = array_create_advanced(PLANET_SLOT_COUNT, []);
+                        _tech_spread[$ key_val] = array_create_advanced(PLANET_SLOT_COUNT, []);
+                        _apoth_spread[$ key_val] = array_create_advanced(PLANET_SLOT_COUNT, []);
                     }
                     array_push(_unit_spread[$ key_val][array_slot], _unit);
                     if (_is_tech) {
@@ -122,27 +104,9 @@ function calculate_full_chapter_spread() {
                     }
                     if (key_val != "") {
                         if (!struct_exists(_unit_spread, key_val)) {
-                            _unit_spread[$ key_val] = [
-                                [],
-                                [],
-                                [],
-                                [],
-                                [],
-                            ];
-                            _tech_spread[$ key_val] = [
-                                [],
-                                [],
-                                [],
-                                [],
-                                [],
-                            ];
-                            _apoth_spread[$ key_val] = [
-                                [],
-                                [],
-                                [],
-                                [],
-                                [],
-                            ];
+                            _unit_spread[$ key_val] = array_create_advanced(PLANET_SLOT_COUNT, []);
+                            _tech_spread[$ key_val] = array_create_advanced(PLANET_SLOT_COUNT, []);
+                            _apoth_spread[$ key_val] = array_create_advanced(PLANET_SLOT_COUNT, []);
                         }
                         array_push(_unit_spread[$ key_val][array_slot], [company, v]);
                     }
@@ -167,14 +131,7 @@ function single_loc_point_data() {
 }
 
 function system_point_data_spawn() {
-    var _single_point_pos = single_loc_point_data();
-    return [
-        variable_clone(_single_point_pos),
-        variable_clone(_single_point_pos),
-        variable_clone(_single_point_pos),
-        variable_clone(_single_point_pos),
-        variable_clone(_single_point_pos),
-    ];
+    return array_create_advanced(PLANET_SLOT_COUNT, single_loc_point_data());
 }
 
 /// @self Struct.SpecialistPointHandler
@@ -206,80 +163,9 @@ function process_specialist_points() {
         array_push(_unit_spread[$ name], self);
     }
 
-    /// @param {Array} _unit
-    /// @param {Struct} _pool
-    static _process_vehicle_maintenance = function(_unit, _pool) {
-        if (_pool.forge <= 0) {
-            return;
-        }
-
-        var _co = _unit[0];
-        var _idx = _unit[1];
-        var _role = obj_ini.veh_role[_co][_idx];
-
-        if (_role == "Land Raider") {
-            forge_veh_maintenance.land_raider = (forge_veh_maintenance[$ "land_raider"] ?? 0) + VEHICLE_MAINTENANCE_BIG;
-            _pool.forge -= VEHICLE_MAINTENANCE_BIG;
-        } else if (array_contains(["Rhino", "Predator", "Whirlwind"], _role)) {
-            forge_veh_maintenance.small_vehicles = (forge_veh_maintenance[$ "small_vehicles"] ?? 0) + VEHICLE_MAINTENANCE_SMALL;
-            _pool.forge -= VEHICLE_MAINTENANCE_SMALL;
-        }
-
-        var _repairs_done = 0;
-        var _simulated_hp = obj_ini.veh_hp[_co][_idx];
-        while (_repairs_done < VEHICLE_REPAIR_LIMIT && _simulated_hp < 100 && _pool.forge >= VEHICLE_REPAIR_SMALL) {
-            if (turn_end) {
-                LOGGER.debug(_pool.forge);
-                obj_ini.veh_hp[_co][_idx]++;
-            }
-            _simulated_hp++;
-
-            forge_veh_maintenance.repairs += VEHICLE_REPAIR_SMALL;
-            _pool.forge -= VEHICLE_REPAIR_SMALL;
-            _repairs_done++;
-        }
-    };
-
-    /// @param {Struct.TTRPG_stats} _unit
-    /// @param {Struct} _pool
-    static _process_marine_maintenance = function(_unit, _pool) {
-        // Equipment burden is always deducted if possible
-        var _burden = _unit.equipment_maintenance_burden();
-        _pool.forge -= _burden;
-
-        if (_unit.hp() >= _unit.max_health()) {
-            return;
-        }
-
-        if (!_unit.is_dreadnought()) {
-            if (_unit.hp() > 0) {
-                var _can_heal = _pool.heal >= UNIT_HEAL_SMALL;
-                if (turn_end) {
-                    _unit.healing(_can_heal);
-                }
-
-                if (_can_heal) {
-                    _pool.heal -= UNIT_HEAL_SMALL;
-                    apothecary_points_used += UNIT_HEAL_SMALL;
-                }
-            } else if (turn_end) {
-                var _application_success = true;
-                while (_application_success && _unit.hp() <= 0 && _unit.bionics < 10) {
-                    _application_success = _unit.add_bionics();
-                }
-            }
-        } else if (_pool.heal >= UNIT_HEAL_SMALL && _pool.forge >= VEHICLE_REPAIR_BIG && _unit.hp() > 0) {
-            // Dreadnoughts require both specialists
-            if (turn_end) {
-                _unit.healing(true);
-            }
-
-            _pool.heal -= UNIT_HEAL_SMALL;
-            _pool.forge -= VEHICLE_REPAIR_BIG;
-            apothecary_points_used += UNIT_HEAL_SMALL;
-            forge_veh_maintenance.repairs += VEHICLE_REPAIR_BIG;
-        }
-    };
+    var _orders = obj_ini.specialist_orders;
+    var _implants = scr_item_count("Bionics");
+    var _watch_slots = _orders.medical == 2 ? array_length(obj_ini.gene_slaves) : 0;
 
     static _handle_instance_point_recording = function(_loc_str, _stats) {
         try {
@@ -322,21 +208,65 @@ function process_specialist_points() {
                 _pool.heal += _cur_apoths[a].apothecary_point_generation(turn_end)[0];
             }
             for (var t = 0, _tl = array_length(_cur_techs); t < _tl; t++) {
-                _pool.forge += _cur_techs[t].forge_point_generation(turn_end)[0];
+                var _tech = _cur_techs[t];
+                _pool.forge += _tech.forge_point_generation(turn_end)[0] + _tech.equipment_maintenance_burden();
             }
 
             var _initial_heal = _pool.heal;
             var _initial_forge = _pool.forge;
 
-            // Process Maintenance and Repairs/Heal
+            // Reserve upkeep before allocating scarce local repair capacity.
+            var _patients = [];
+            var _vehicles = [];
             for (var u = 0; u < _unit_count; u++) {
                 var _unit = _cur_units[u];
                 if (is_array(_unit)) {
-                    _process_vehicle_maintenance(_unit, _pool);
+                    var _co = _unit[0];
+                    var _slot = _unit[1];
+                    var _hp = obj_ini.veh_hp[_co][_slot];
+                    if (_hp <= 0) continue;
+                    var _role = obj_ini.veh_role[_co][_slot];
+                    if (_role == "Land Raider") {
+                        forge_veh_maintenance.land_raider += VEHICLE_MAINTENANCE_BIG;
+                        _pool.forge -= VEHICLE_MAINTENANCE_BIG;
+                    } else if (array_contains(["Rhino", "Predator", "Whirlwind"], _role)) {
+                        forge_veh_maintenance.small_vehicles += VEHICLE_MAINTENANCE_SMALL;
+                        _pool.forge -= VEHICLE_MAINTENANCE_SMALL;
+                    }
+                    if (_hp < 100) array_push(_vehicles, {co:_co, idx:_slot, rank:_hp, slot:u});
                 } else if (is_struct(_unit)) {
-                    _process_marine_maintenance(_unit, _pool);
+                    _pool.forge -= _unit.equipment_maintenance_burden();
+                    if (_unit.hp() <= 0) {
+                        // Preserve the game's emergency bionics for incapacitated survivors.
+                        if (turn_end && !_unit.is_dreadnought()) {
+                            while (_unit.hp() <= 0 && _unit.bionics < 10) {
+                                if (!_unit.add_bionics()) break;
+                                _implants = max(0, _implants - 1);
+                            }
+                        }
+                    } else if (_unit.hp() < _unit.max_health() || _unit.recovery_sessions > 0) {
+                        array_push(_patients, specialist_patient(_unit, u, _orders.medical));
+                    }
                 }
             }
+            _pool.implants = _implants;
+            var _before_repairs = _pool.forge;
+            _patients = specialist_triage(_patients);
+            for (var j = 0; j < array_length(_patients); j++) {
+                specialist_treat(_patients[j].unit, _pool, service_report, turn_end);
+            }
+            _implants = _pool.implants;
+            apothecary_points_used += _initial_heal - _pool.heal;
+            // One spare AP covers one existing batch. Screening uses the remainder.
+            var _cover = min(_watch_slots, floor(_pool.heal));
+            _pool.heal -= _cover;
+            _watch_slots -= _cover;
+            service_report.watched += _cover;
+            _vehicles = specialist_triage(_vehicles);
+            for (var j = 0; j < array_length(_vehicles); j++) {
+                specialist_repair(_vehicles[j], _pool, service_report, _orders.workshop, turn_end);
+            }
+            forge_veh_maintenance.repairs += _before_repairs - _pool.forge;
 
             // Record Stats
             var _stats = {
@@ -349,7 +279,7 @@ function process_specialist_points() {
             if (_star_inst != pointer_null) {
                 point_breakdown.systems[$ _star_inst.name][_p] = _stats;
 
-                // Planet specific logic (Orbit is 0, Planets are 1-4)
+                // Planet specific logic (Orbit is 0, planets are one-based)
                 if (turn_end && _p > 0 && array_length(_star_inst.p_feature[_p]) > 0) {
                     var _planet_data = _star_inst.get_planet_data(_p);
                     _planet_data.recover_starship(_cur_techs);

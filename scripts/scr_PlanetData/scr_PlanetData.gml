@@ -580,6 +580,7 @@ function PlanetData(_planet, _system) constructor {
     };
 
     static grow_ork_forces = function() {
+        if (strike_pending(system,planet,eP_FEATURES.ORKSTRONGHOLD) || strike_pending(system,planet,eP_FEATURES.ORKWARBOSS)) return;
         var _rando = roll_dice(1, 100); // This part handles the spreading
         var _non_deads = planets_without_type("dead", system);
 
@@ -1944,6 +1945,7 @@ function PlanetData(_planet, _system) constructor {
     };
 
     static end_turn_genestealer_cults = function() {
+        if (strike_pending(system,planet,eP_FEATURES.GENE_STEALER_CULT)) return;
         // Genestealer cults grow in number
         if (has_feature(eP_FEATURES.GENE_STEALER_CULT)) {
             var cult = get_features(eP_FEATURES.GENE_STEALER_CULT)[0];
@@ -2011,7 +2013,7 @@ function PlanetData(_planet, _system) constructor {
         if ((current_owner != eFACTION.CHAOS) && (current_owner != eFACTION.HERETICS) && (current_owner != eFACTION.ELDAR) && (planet_type != "Dead") && (!is_craftworld)) {
             success = false;
 
-            if (!current_owner == eFACTION.ORK) {
+            if (current_owner != eFACTION.ORK && deamons <= 0 && !has_feature(eP_FEATURES.CHAOS_GATE)) {
                 //made a linear function for this while here...now the minimum for the roll is a bit higher, but
                 var score_to_beat = (3 / 4) * (corruption + secret_corruption) - 27.5;
                 if (_rando < score_to_beat) {
@@ -2020,7 +2022,7 @@ function PlanetData(_planet, _system) constructor {
             }
 
             if (success && (pdf == 0) && (guardsmen == 0) && (planet_forces[eFACTION.TAU] == 0) && (planet_forces[eFACTION.ORK] == 0)) {
-                set_new_owner(eFACTION.HERETICS);
+                set_new_owner(eFACTION.CHAOS);
                 scr_alert("red", "owner", localize("{0} has fallen to heretics!", [name()]), x, y);
 
                 if (system.visited == 1) {
@@ -2063,12 +2065,12 @@ function PlanetData(_planet, _system) constructor {
 
                         if (pdf <= 500) {
                             lost = pdf;
-                            edit_forces(eFACTION.HERETICS, 1);
+                            edit_forces(eFACTION.CHAOS, max(1,chaos_forces));
                         }
 
                         edit_pdf(-lost);
 
-                        if (planet_forces[eFACTION.HERETICS] == 0) {
+                        if (planet_forces[eFACTION.CHAOS] == 0) {
                             if (pdf > 0) {
                                 tixt = localize("{0} PDF killed in a rebellion on {1}.", [scr_display_number(lost), name()]);
                             } else if (pdf == 0) {
@@ -2085,33 +2087,33 @@ function PlanetData(_planet, _system) constructor {
                         corruption -= irandom(5);
                     }
                     // Cult crushed; don't bother showing if there's already fighting going on over there
-                } else if ((_rando >= 41) && (_rando < 81) && (planet_forces[eFACTION.HERETICS] < 2)) {
+                } else if ((_rando >= 41) && (_rando < 81) && (planet_forces[eFACTION.CHAOS] < 2)) {
                     if (is_garrison_force) {
                         traitor_mod = choose(1, 2);
                     } else {
                         traitor_mod = 2;
                     }
 
-                    edit_forces(eFACTION.HERETICS, traitor_mod);
+                    edit_forces(eFACTION.CHAOS, traitor_mod);
                     tixt = localize("Heretic cults have appeared in {0}.", [name()]);
-                } else if ((_rando >= 81) && (_rando < 91) && (planet_forces[eFACTION.HERETICS] < 3)) {
+                } else if ((_rando >= 81) && (_rando < 91) && (planet_forces[eFACTION.CHAOS] < 3)) {
                     // Minor uprising
                     if (is_garrison_force) {
                         traitor_mod = choose(2, 3);
                     } else {
                         traitor_mod = 3;
                     }
-                    edit_forces(eFACTION.HERETICS, traitor_mod);
+                    edit_forces(eFACTION.CHAOS, traitor_mod);
                     tixt = localize("Heretic cults have spread around {0}.", [name()]);
                 } // Major uprising
 
                 // major and huge uprisings are impossible as long as a garrisons of at least 10 marines is present
-                if ((_rando >= 91) && (_rando < 100) && (planet_forces[eFACTION.HERETICS] < 4)) {
+                if ((_rando >= 91) && (_rando < 100) && (planet_forces[eFACTION.CHAOS] < 4)) {
                     notixt = true;
-                    edit_forces(eFACTION.HERETICS, 4);
+                    edit_forces(eFACTION.CHAOS, 4);
 
                     if ((obj_controller.faction_defeated[10] == 0) && (obj_controller.faction_gender[10] == 1)) {
-                        edit_forces(eFACTION.HERETICS, 5);
+                        edit_forces(eFACTION.CHAOS, 5);
                     }
 
                     var n_name = name();
@@ -2120,14 +2122,14 @@ function PlanetData(_planet, _system) constructor {
                     scr_event_log("purple", localize("Massive heretic uprising on {0}.", [n_name]), system.name);
                 } // Huge uprising
 
-                if ((_rando >= 100) && (planet_forces[eFACTION.HERETICS] < 5)) {
-                    edit_forces(eFACTION.HERETICS, 6);
-                    set_new_owner(eFACTION.HERETICS);
-                    add_feature(eP_FEATURES.DAEMONIC_INCURSION);
+                if ((_rando >= 100) && (planet_forces[eFACTION.CHAOS] < 5)) {
+                    edit_forces(eFACTION.CHAOS, 6);
+                    set_new_owner(eFACTION.CHAOS);
+
 
                     set_corruption(corruption < 80 ? 80 : 95);
 
-                    tixt = localize("Daemonic incursion on {0}!", [name()]);
+                    tixt = localize("A major heretic cult has seized {0}!", [name()]);
                 } // Oh god what
 
                 if ((_rando >= 41) && (!notixt) && tixt != "") {

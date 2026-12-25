@@ -35,6 +35,10 @@ function scr_unit_detail_text() {
             var _detail_squad = fetch_squad(squad);
             chapter_role += string(" {0} {1}.", _detail_squad.display_name, squad_identity(_detail_squad));
             chapter_role += "\nSquad cohesion " + squad_cohesion_status(_detail_squad);
+            if (struct_exists(_detail_squad,"strike_honours") && array_length(_detail_squad.strike_honours)) {
+                var _honours = _detail_squad.strike_honours;
+                chapter_role += "\nStrike honours (" + string(array_length(_honours)) + ")  " + _honours[array_length(_honours)-1];
+            }
             if (_detail_squad.cohesion_note != "") {
                 chapter_role += "\n" + _detail_squad.cohesion_note;
             }
@@ -47,6 +51,11 @@ function scr_unit_detail_text() {
     }
     unit_data_string += chapter_role;
     if (is_astartes && allegiance == global.chapter_name) {
+        if (battle_scars > 0) unit_data_string += "\nSevere wounds survived " + string(battle_scars);
+        if (recovery_sessions > 0) {
+            unit_data_string += "\nRehabilitation remaining " + string(recovery_sessions) + " sessions";
+            if (bionic_consent) unit_data_string += " (bionic approved)";
+        }
         var _p = chapel_state(self);
         unit_data_string += "\n" + chapel_reading(_p);
         if (_p.calling != "") unit_data_string += "\n" + _p.calling;

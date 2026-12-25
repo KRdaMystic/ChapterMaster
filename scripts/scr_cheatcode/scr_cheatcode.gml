@@ -423,6 +423,7 @@ function draw_planet_debug_options() {
 /// @self Asset.GMObject.obj_star_select
 function draw_planet_debug_features() {
     static _addable_features = [
+        {e_num: eP_FEATURES.CHAOS_GATE, name: "Chaos Gate"},
         {
             e_num: eP_FEATURES.GENE_STEALER_CULT,
             name: "GeneStealer Cult",

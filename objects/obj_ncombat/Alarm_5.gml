@@ -379,8 +379,8 @@ if (defeat == 0 && reduce_power) {
         enemy_power = battle_object.p_tyranids[battle_id];
         part10 = "Tyranid";
     } else if (enemy == eFACTION.CHAOS) {
-        enemy_power = battle_object.p_chaos[battle_id];
-        part10 = "Heretic";
+        enemy_power = gate_host ? battle_object.p_demons[battle_id] : battle_object.p_chaos[battle_id];
+        part10 = gate_host ? "Daemonic host" : "Heretic";
         if (threat == 7) {
             part10 = "Daemon";
         }
@@ -425,10 +425,15 @@ if (defeat == 0 && reduce_power) {
                 var make_alert = true;
                 var planet_string = $"{name} {scr_roman(battle_planet)}";
                 if (planet_feature_bool(p_feature[battle_planet], eP_FEATURES.GENE_STEALER_CULT) == 1) {
+                    if (battle_special == "") {
+                        make_alert = false;
+                        who_cleansed = "Cult field army";
+                    } else {
                     who_cleansed = "Gene Stealer Cult";
                     make_alert = true;
                     delete_features(p_feature[battle_planet], eP_FEATURES.GENE_STEALER_CULT);
                     adjust_influence(eFACTION.TYRANIDS, -25, battle_planet, id);
+                    }
                 }
                 if (make_alert) {
                     if (p_first[battle_planet] == eFACTION.PLAYER) {
@@ -489,7 +494,9 @@ if (defeat == 0 && reduce_power) {
         }
     }
 
-    if (enemy >= eFACTION.ECCLESIARCHY) {
+    if (gate_host) {
+        battle_object.p_demons[battle_id] = new_power;
+    } else if (enemy >= eFACTION.ECCLESIARCHY) {
         p_data.edit_forces(enemy, new_power);
     }
 
@@ -508,6 +515,10 @@ if (defeat == 0 && reduce_power) {
 
         if ((new_power <= 0) && (enemy_power > 0)) {
             battle_object.p_raided[battle_id] = 1;
+            if (battle_special == "" && !leader && strike_mark(battle_object,battle_id,enemy)) {
+                combat_log.push("Strike objective located. Select a squad at turn end.",eMSG_COLOR.YELLOW);
+                if (enemy == eFACTION.TYRANIDS && p_data.current_owner == enemy) p_data.return_to_first_owner(true);
+            }
         }
     }
     if (enemy == eFACTION.IMPERIUM) {

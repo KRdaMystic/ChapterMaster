@@ -1183,7 +1183,8 @@ function Armamentarium(_controller) constructor {
         draw_set_color(c_gray);
         draw_set_font(cjk_font(fnt_aldrich_12));
 
-        draw_text_ext(359, 435, _text, -1, 640);
+        draw_text_ext(359, 435, _text, -1, 520);
+        specialist_workshop_panel(359, 601);
     };
 
     static _initialize_unlock_tooltips = function() {

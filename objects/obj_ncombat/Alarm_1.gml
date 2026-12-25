@@ -390,6 +390,10 @@ try {
         rand = choose(1, 2, 3);
     }
 
+    if (gate_host) {
+        p1 = "A daemonic host pours through the breach to meet your Marines.";
+        p2 = "The summoners and their gate remain separate targets.";
+    }
     if ((enemy == eFACTION.CHAOS) && (threat == 7)) {
         rand = choose(1, 2);
         if (rand == 1) {

@@ -13,45 +13,8 @@ if (help == 0) {
         draw_set_halign(fa_center);
         draw_text(xx + 800, yy + 74, string(global.chapter_name) + " Event Log");
         draw_set_halign(fa_left);
-        var ent = array_length(event);
-        draw_set_color(CM_GREEN_COLOR);
-        if (ent == 0) {
-            draw_text(xx + 25, yy + 120, "No entries logged.");
-        } else {
-            var p = -1;
-            draw_set_font(fnt_40k_14);
-            draw_set_alpha(0.8);
-            for (var t = top - 1; t < ent; t++) {
-                p++;
-                var cur_event = event[t];
-                if (cur_event.text != "") {
-                    // 1554
-                    set_alert_draw_colour(cur_event.colour);
-                    draw_text_ext(xx + 25, yy + 120 + (p * 26), $"{cur_event.date}  (Turn {cur_event.turn}) - {cur_event.text}", -1, 1554);
-                    if (cur_event.event_target != noone) {
-                        if (point_and_click(draw_unit_buttons([xx + 1400, yy + 120 + (p * 26)], "View", [1, 1], c_green,, fnt_40k_14b, 1, true))) {
-                            var view_star = find_star_by_name(cur_event.event_target);
-                            if (view_star != noone) {
-                                main_map_defaults();
-                                obj_controller.x = view_star.x;
-                                obj_controller.y = view_star.y;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        var x1 = xx + 1557;
-        var y1 = yy + 117;
-        var x2 = xx + 1583;
-        var y2 = yy + 823;
-        draw_rectangle(x1, y1, x2, y2, 1);
-        cubey = 30;
-        var scrolly = (y2 - y1) + 12; // The maximum amount of moving around that the cube does
-        var my = max(1, ent - 24); // The maximum number of scroll chunks
-        var chunk_size = scrolly / my;
-        var y5 = (top - 1) * chunk_size;
-        draw_rectangle(x1, y1 + y5, x2, y1 + y5 + cubey, 0);
+        top = event_log_panel(event, top, xx + 25, yy + 122, yy + 492, false);
+        report_top = event_log_panel(battle_reports, report_top, xx + 25, yy + 504, yy + 822, true);
         draw_set_alpha(1);
     }
 }

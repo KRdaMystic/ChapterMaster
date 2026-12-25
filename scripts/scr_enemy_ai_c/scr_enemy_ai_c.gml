@@ -33,8 +33,8 @@ function scr_enemy_ai_c() {
             }
 
             if (contin < 100) {
-                if ((p_traitors[i] >= 3) && (p_traitors[contin] < ceil(p_traitors[i] / 2)) && (p_type[contin] != "Dead")) {
-                    p_traitors[contin] += 1;
+                if ((p_traitors[i] >= 3) && (p_chaos[contin] < ceil(p_traitors[i] / 2)) && (p_type[contin] != "Dead")) {
+                    p_chaos[contin] += 1;
                 }
             }
 
@@ -210,8 +210,8 @@ function scr_enemy_ai_c() {
                 }
                 if (p_type[kay] != "Dead") {
                     alter_planet_corruption(cor, kay);
-                    if ((p_heresy[kay] >= 70) && (p_traitors[kay] < 2)) {
-                        p_traitors[kay] += 1;
+                    if ((p_heresy[kay] >= 70) && (p_chaos[kay] < 2)) {
+                        p_chaos[kay] += 1;
                     }
                 }
             }

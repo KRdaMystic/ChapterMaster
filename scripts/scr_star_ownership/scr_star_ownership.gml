@@ -41,7 +41,7 @@ function scr_star_ownership(argument0) {
             }
         }
 
-        if (p_owner[run] == eFACTION.CHAOS && p_chaos[run] == 0 && p_traitors[run] == 0 && p_population[run] <= 0) {
+        if (p_owner[run] == eFACTION.CHAOS && p_chaos[run] == 0 && p_demons[run] == 0 && p_traitors[run] == 0 && p_population[run] <= 0) {
             p_owner[run] = p_first[run];
             p_heresy[run] = 0;
             if (p_owner[run] == eFACTION.CHAOS) {

@@ -203,6 +203,7 @@ function scr_toggle_apothecarion() {
             menu_adept = is_undefined(get_department_head(eCHAPTER_DEPARTMENTS.APOTH));
             if (menu != eMENU.APOTHECARION) {
                 menu = eMENU.APOTHECARION;
+                specialist_point_handler.ward = specialist_ward();
 
                 temp[36] = scr_role_count(obj_ini.player_role_data[eROLE.APOTHECARY].role, "");
             }

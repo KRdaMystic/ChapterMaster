@@ -210,7 +210,7 @@ with (obj_star) {
             for (var i = 1; i <= planets; i++) {
                 p_owner[i] = eFACTION.CHAOS;
                 p_heresy[i] = floor(random_range(75, 100));
-                p_traitors[i] = 6;
+                p_chaos[i] = 6;
                 p_fortified[i] = choose(4, 5, 5, 4, 4, 3, 6);
 
                 if (p_type[i] == "Dead") {

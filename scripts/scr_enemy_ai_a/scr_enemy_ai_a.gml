@@ -85,7 +85,8 @@ function scr_enemy_ai_a() {
         var sisters_attack = "";
 
         var traitors_score = p_traitors[_run];
-        var chaos_score = p_chaos[_run];
+        var _host_strength = strike_host(id,_run) ? p_demons[_run] : 0;
+        var chaos_score = p_chaos[_run] + _host_strength;
         var tyranids_score = p_tyranids[_run];
         var necrons_score = p_necrons[_run];
         var sisters_score = p_sisters[_run];
@@ -150,7 +151,7 @@ function scr_enemy_ai_a() {
                 if (p_traitors[_run] > 0) {
                     sisters_attack = "traitors";
                 }
-                if (p_chaos[_run] > 0) {
+                if (chaos_score > 0) {
                     sisters_attack = "chaos";
                 }
                 if ((p_player[_run] > 0) && (obj_controller.faction_status[eFACTION.ECCLESIARCHY] == "War")) {
@@ -178,7 +179,7 @@ function scr_enemy_ai_a() {
             if ((rand == 3) && (p_traitors[_run] > 0)) {
                 ork_attack = "traitors";
             }
-            if ((rand == 4) && (p_chaos[_run] > 0)) {
+            if ((rand == 4) && (chaos_score > 0)) {
                 ork_attack = "chaos";
             }
             if ((rand == 5) && (p_sisters[_run] > 0)) {
@@ -206,7 +207,7 @@ function scr_enemy_ai_a() {
                 traitors_attack = "player";
             }
         }
-        if ((p_chaos[_run] > 0) && (stop != 1)) {
+        if ((chaos_score > 0) && (stop != 1)) {
             if ((planet_forces[eFACTION.ORK] == 0) && (planet_forces[eFACTION.TAU] == 0)) {
                 chaos_attack = "imp";
             }
@@ -306,7 +307,7 @@ function scr_enemy_ai_a() {
             if ((rand == 4) && (p_orks[_run] > 0)) {
                 tyranids_attack = "orks";
             }
-            if ((rand == 5) && (p_chaos[_run] > 0)) {
+            if ((rand == 5) && (chaos_score > 0)) {
                 tyranids_attack = "chaos";
             }
             if ((rand == 6) && (p_sisters[_run] > 0)) {
@@ -319,7 +320,7 @@ function scr_enemy_ai_a() {
         }
 
         if ((p_necrons[_run] > 0) && (stop != 1)) {
-            if ((p_traitors[_run] == 0) && (p_tau[_run] == 0) && (p_eldar[_run] == 0) && (p_orks[_run] == 0) && (p_chaos[_run] == 0)) {
+            if ((p_traitors[_run] == 0) && (p_tau[_run] == 0) && (p_eldar[_run] == 0) && (p_orks[_run] == 0) && (chaos_score == 0)) {
                 necrons_attack = "imp";
             }
 
@@ -336,7 +337,7 @@ function scr_enemy_ai_a() {
             if ((rand == 4) && (p_orks[_run] > 0)) {
                 necrons_attack = "orks";
             }
-            if ((rand == 5) && (p_chaos[_run] > 0)) {
+            if ((rand == 5) && (chaos_score > 0)) {
                 necrons_attack = "chaos";
             }
             if ((rand == 6) && (p_sisters[_run] > 0)) {
@@ -1141,6 +1142,11 @@ function scr_enemy_ai_a() {
             p_orks[_run] = after_combat_ork_force;
             p_tau[_run] = after_combat_tau;
             p_traitors[_run] = after_combat_traitor;
+            if (_host_strength > 0) {
+                // The daemonic vanguard takes losses before mortal worshippers.
+                p_demons[_run] = clamp(after_combat_chaos - p_chaos[_run],0,_host_strength);
+                after_combat_chaos -= p_demons[_run];
+            }
             p_chaos[_run] = after_combat_chaos;
             p_necrons[_run] = after_combat_necrons;
             if (p_tyranids[_run] != after_combat_tyranids) {
@@ -1159,7 +1165,7 @@ function scr_enemy_ai_a() {
             // End stop
         }
 
-        var planet_saved = (p_player[_run] + p_raided[_run] > 0) && (p_orks[_run] + p_tyranids[_run] + p_chaos[_run] + p_traitors[_run] + p_necrons[_run] + p_tau[_run] <= 0);
+        var planet_saved = (p_player[_run] + p_raided[_run] > 0) && (p_orks[_run] + p_tyranids[_run] + p_chaos[_run] + p_demons[_run] + p_traitors[_run] + p_necrons[_run] + p_tau[_run] <= 0);
 
         if (planet_saved) {
             var who_cleansed = "";
@@ -1181,7 +1187,8 @@ function scr_enemy_ai_a() {
             } else if (p_owner[_run] == eFACTION.CHAOS) {
                 who_cleansed = "Chaos";
                 make_alert = true;
-            } else if (planet_feature_bool(p_feature[_run], eP_FEATURES.GENE_STEALER_CULT)) {
+            } else if (planet_feature_bool(p_feature[_run], eP_FEATURES.GENE_STEALER_CULT)
+                && !strike_pending(id,_run,eP_FEATURES.GENE_STEALER_CULT)) {
                 who_cleansed = "Gene Stealer Cult";
                 make_alert = true;
                 delete_features(p_feature[_run], eP_FEATURES.GENE_STEALER_CULT);

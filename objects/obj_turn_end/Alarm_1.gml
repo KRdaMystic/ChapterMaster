@@ -1,3 +1,5 @@
+if (strike_next()) exit;
+detachment_finish_purges(battles);
 if (array_length(audience_stack) > 0) {
     var current_audience = audience_stack[0];
 

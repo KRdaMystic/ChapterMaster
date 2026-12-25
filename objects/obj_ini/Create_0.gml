@@ -52,6 +52,7 @@ artifact_map = {};
 squads = {};
 detachment_archive = [];
 fortress_project = 0;
+specialist_orders = {medical:0, workshop:0, previous:0};
 chapel_logbook = [];
 chapel_honours = [];
 chapel_deputy = "";
@@ -184,6 +185,7 @@ serialize = function() {
         squad_structs: _squad_copies,
         detachment_archive,
         fortress_project,
+        specialist_orders,
         chapel_logbook,
         chapel_honours,
         chapel_deputy,

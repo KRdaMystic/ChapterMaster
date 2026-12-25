@@ -266,6 +266,7 @@ function drop_select_unit_selection() {
             obj_ncombat.dropping = 1 - attack;
             obj_ncombat.attacking = attack;
             obj_ncombat.enemy = attacking;
+            obj_ncombat.gate_support = strike_support(p_target, planet_number, attacking);
             obj_ncombat.formation_set = formation_possible[formation_current];
             obj_ncombat.defending = false;
             obj_ncombat.local_forces = roster.local_button.active;
@@ -277,7 +278,7 @@ function drop_select_unit_selection() {
             if (_p_data.has_feature(eP_FEATURES.ELDARFARSEER) && (obj_ncombat.enemy == eFACTION.ELDAR) && (obj_controller.faction_defeated[6] == 0)) {
                 obj_ncombat.leader = 1;
             }
-            if (obj_ncombat.enemy == eFACTION.ORK && _p_data.has_feature(eP_FEATURES.ORKWARBOSS)) {
+            if (obj_ncombat.enemy == eFACTION.ORK && _p_data.has_feature(eP_FEATURES.ORKWARBOSS) && !_p_data.has_feature(eP_FEATURES.ORKSTRONGHOLD)) {
                 obj_ncombat.leader = 1;
                 obj_ncombat.ork_warboss = _planet[search_planet_features(_planet, eP_FEATURES.ORKWARBOSS)[0]];
             }
@@ -304,8 +305,8 @@ function drop_select_unit_selection() {
                 ork,
                 tau,
                 tyranids,
-                traitors,
                 chaos,
+                traitors,
                 demons,
                 necrons,
             ];
@@ -343,6 +344,13 @@ function drop_select_unit_selection() {
                 obj_ncombat.threat = 7;
             }
 
+            // Target slot 12 is the drop menu's daemon entry. In combat the
+            // host belongs to Chaos and keeps a separate casualty pool.
+            if (attacking == 12 && strike_host(p_target,planet_number)) {
+                obj_ncombat.enemy = eFACTION.CHAOS;
+                obj_ncombat.gate_host = true;
+                obj_ncombat.threat = demons;
+            }
             var _battle_place = obj_ncombat.battle_object;
             var _battle_sub_loc = obj_ncombat.battle_id;
             var _chaos_lord_jump_possible = attacking == 0 || attacking == 10 || attacking == 11;

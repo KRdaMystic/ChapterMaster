@@ -12,6 +12,7 @@ function EndTurnBattle(_data) constructor{
 	special = "";
 	planet = 0;
 	move_data_to_current_scope(_data);
+    purge_targets = [];
 
 	if (location == "" && instance_exists(object)){
 		location = object.name;
@@ -102,6 +103,7 @@ function EndTurnBattle(_data) constructor{
         obj_ncombat.battle_object = object;
         obj_ncombat.battle_loc = location;
         obj_ncombat.battle_id = planet;
+        obj_ncombat.gate_support = special == "" && strike_support(object, planet, opponent);
         obj_ncombat.end_turn_battle_queue = true;
 
         var _enemy = obj_ncombat.enemy;
@@ -153,6 +155,10 @@ function EndTurnBattle(_data) constructor{
             obj_ncombat.threat = _planet_data.planet_forces[_enemy];
         }
 
+        if (special == "" && _enemy == eFACTION.CHAOS && strike_host(object,planet)) {
+            obj_ncombat.gate_host = true;
+            obj_ncombat.threat = object.p_demons[planet];
+        }
         var _roster = new Roster();
         _roster.roster_location = location;
         _roster.roster_planet = planet;
@@ -260,7 +266,7 @@ function EndTurnBattle(_data) constructor{
 			} else if (opponent == eFACTION.TYRANIDS) {
 				_enemy_forces = object.p_tyranids[planet];
 			} else if (opponent == eFACTION.CHAOS) {
-				_enemy_forces = object.p_chaos[planet];
+				_enemy_forces = strike_host(object,planet) ? object.p_demons[planet] : object.p_chaos[planet];
 			} else if (opponent == eFACTION.HERETICS) {
 				_enemy_forces = object.p_traitors[planet];
 			} else if (opponent == eFACTION.NECRONS) {
@@ -273,6 +279,21 @@ function EndTurnBattle(_data) constructor{
 			_battle_data.enemy_strength = global.force_strength_descriptions[clamp(_enemy_forces, 1, 6)];
 		}
 
+        // Capture actual opponents before either combat path changes their forces.
+        if (!_battle_data.skip_battle && special == "" && instance_exists(pobject)) {
+            fleet_ensure_command_state(pobject);
+            if (pobject.op_order == "Purge enemies" && pobject.op_system == object.name
+                && pobject.command_uid != "" && pobject.recall_order == "") {
+                if (battle_type == eBATTLE_TYPES.FLEET) {
+                    for (var _j = 0; _j < array_length(_battle_data.enemy_fleets); _j++) {
+                        var _foe = _battle_data.enemy_fleets[_j];
+                        if (_foe.capitals + _foe.frigates + _foe.escorts > 0) array_push(purge_targets, _foe.owner);
+                    }
+                } else if (detachment_ordered_landing(pobject, self) && _enemy_forces > 0) {
+                    array_push(purge_targets, opponent);
+                }
+            }
+        }
         if (special != "") _battle_data.manual_reason = "Scripted encounter";
         // Both turn-end alarm loops consume resolved encounters via skip_battle.
         if (!_battle_data.skip_battle && special == "" && detachment_resolve_battle(self, _battle_data)) {
@@ -474,12 +495,17 @@ function detachment_has_landing_party(_fleet) {
     return false;
 }
 
+function detachment_ordered_landing(_fleet, _battle) {
+    return instance_exists(_fleet) && _fleet.op_system == _battle.object.name
+        && _fleet.op_planet == _battle.planet && array_length(_fleet.op_party) > 0;
+}
+
 function detachment_resolve_battle(_battle, _data) {
     var _naval = _battle.battle_type == eBATTLE_TYPES.FLEET;
     var _fleet = _battle.pobject;
     var _star = _battle.object;
     if (!_naval) {
-        if (_battle.planet <= 0 || _data.marines <= 0 || _data.vehicles > 0) {
+        if (_battle.planet <= 0 || _data.marines <= 0 || (_data.vehicles > 0 && !detachment_ordered_landing(_fleet, _battle))) {
             _data.manual_reason = "Requires a Marine-only landing force";
             return false;
         }
@@ -487,6 +513,7 @@ function detachment_resolve_battle(_battle, _data) {
         if (_fleet == noone) _fleet = instance_nearest(_star.x, _star.y, obj_p_fleet);
         _data.manual_reason = "No eligible Captain in orbit";
     }
+    if (instance_exists(_fleet)) fleet_ensure_command_state(_fleet);
     if (!instance_exists(_fleet) || _fleet.orbiting != _star.id || _fleet.action != ""
         || _fleet.command_uid == "") return false;
     if ((_fleet.auto_battle_mode & (_naval ? 1 : 2)) == 0) {
@@ -518,8 +545,7 @@ function detachment_log_battle(_fleet, _text) {
         if (!struct_exists(_tour, "engagements")) _tour.engagements = [];
         array_push(_tour.engagements, _entry);
     }
-    scr_event_log("", _fleet.command_title + " | " + _entry);
-    scr_alert("yellow", "crusade", _text);
+    battle_report_add(_fleet.command_title + " | " + _text, obj_controller.turn, obj_ini.sector_handler.date());
 }
 
 function detachment_leadership(_captain) {
@@ -778,6 +804,7 @@ function detachment_boarding_raid(_team, _t, _lead, _report) {
         } else {
             if (_m.injury > 0) {
                 _u.add_or_sub_health(-_m.injury);
+                specialist_wound(_u);
                 _report.wounded++;
             }
             chapel_change(chapel_state(_u), _won ? 3 : -4, 2, _won ? 1 : -1);
@@ -814,35 +841,39 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
     // Keep battles with diplomatic, tomb or special victory conditions interactive.
     if (!array_contains([eFACTION.ORK, eFACTION.TAU, eFACTION.CHAOS, eFACTION.HERETICS,
         eFACTION.TYRANIDS, eFACTION.NECRONS], _enemy)) return false;
+    var _ordered = _battle.pobject != noone && detachment_ordered_landing(_fleet, _battle);
     // 0 = dormant, 1 = awake, 2 = no tomb. Only an awake tomb needs manual resolution.
-    if (_star.p_demons[_p] > 0 || awake_tomb_world(_star.p_feature[_p]) == 1
-        || planet_feature_bool(_star.p_feature[_p], eP_FEATURES.GENE_STEALER_CULT)) return false;
+    if ((_star.p_demons[_p] > 0 && !strike_host(_star,_p)) || (_enemy == eFACTION.NECRONS && awake_tomb_world(_star.p_feature[_p]) == 1)
+        || (!_ordered && planet_feature_bool(_star.p_feature[_p], eP_FEATURES.GENE_STEALER_CULT))) return false;
     var _world = new PlanetData(_p, _star);
-    var _threat = _world.planet_forces[_enemy];
-    if (_threat <= 0 || _threat > 6 || floor(_threat) != _threat) return false;
+    var _host = _enemy == eFACTION.CHAOS && strike_host(_star,_p);
+    var _threat = _host ? _star.p_demons[_p] : _world.planet_forces[_enemy];
+    if (_threat <= 0) return true; // Already cleared by an earlier encounter.
+    if (_threat > 12) return false;
     _data.manual_reason = "Mixed or unavailable landing force";
-    var _ordered = _battle.pobject != noone && _fleet.op_system == _star.name
-        && _fleet.op_planet == _p && array_length(_fleet.op_party) > 0;
+
     var _party = [];
     for (var _co = 0; _co <= obj_ini.companies; _co++) {
         for (var i = 0; i < company_length(_co); i++) {
             var _u = fetch_unit([_co, i]);
             if (!is_struct(_u) || _u.planet_location != _p || _u.location_string != _star.name) continue;
-            if (_u.base_group != "astartes" || _u.allegiance != global.chapter_name || _u.has_role(eROLE.CHAPTERMASTER)
+            if (_u.has_role(eROLE.CHAPTERMASTER)) return false;
+            // A garrison is not under this Captain's command.
+            if (_ordered && !array_contains(_fleet.op_party, _u.uid)) continue;
+            if (_u.base_group != "astartes" || _u.allegiance != global.chapter_name
                 || _u.hp() <= 0 || _u.in_jail() || _u.job != "none") return false;
-            if (_ordered) {
-                if (!array_contains(_fleet.op_party, _u.uid)) return false;
-            } else if (!detachment_landed_from(_u, _fleet)) return false;
+            if (!_ordered && !detachment_landed_from(_u, _fleet)) return false;
             array_push(_party, _u);
         }
     }
-    if (!array_length(_party) || array_length(_party) != _data.marines) return false;
+    if (!array_length(_party) || (!_ordered && array_length(_party) != _data.marines)) return false;
     var _line = [];
     for (var i = 0; i < array_length(_party); i++) {
         _line = ground_assign(_line, _party[i], noone, i);
     }
     var _fort = _world.current_owner <= eFACTION.ECCLESIARCHY ? _world.fortification_level : 0;
-    var _result = ground_campaign(_line, _captain, _threat, _fort, _enemy == eFACTION.CHAOS);
+    var _gate = strike_support(_star,_p,_enemy);
+    var _result = ground_campaign(_line, _captain, _threat * (_gate ? 1.15 : 1), _fort, _gate || _enemy == eFACTION.CHAOS);
     var _won = _result.won;
     var _dead = 0;
     var _wounded = 0;
@@ -873,6 +904,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
             } else {
                 if (_m.hp < _u.hp()) {
                     _u.add_or_sub_health(_m.hp - _u.hp());
+                    specialist_wound(_u);
                     _wounded++;
                 }
                 if (_team.fought) _u.add_exp(_won ? 2 : 1);
@@ -888,15 +920,21 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
     }
     var _remaining = _threat;
     if (_won) {
-        _remaining = _world.edit_forces(_enemy, max(0, _threat - (_result.wins == 3 ? 2 : 1)));
-        obj_controller.requisition += 6 * sqr(_threat);
+        _remaining = max(0, _threat - (_result.wins == 3 ? 2 : 1));
+        if (_host) _star.p_demons[_p] = _remaining;
+        else _remaining = _world.edit_forces(_enemy,_remaining);
+        obj_controller.requisition += 6 * sqr(min(6, ceil(_threat)));
         if (!_remaining) {
             _star.p_raided[_p] = 1;
-            if (_enemy == eFACTION.TYRANIDS && _world.current_owner == _enemy) _world.return_to_first_owner(true);
+            strike_mark(_star,_p,_enemy,_ordered ? _fleet : noone);
+            if (_enemy == eFACTION.TYRANIDS) {
+
+                if (_world.current_owner == _enemy) _world.return_to_first_owner(true);
+            }
         }
     }
     detachment_log_battle(_fleet, "Ground | " + _world.name() + (_won ? " | Victory" : (_result.retreat ? " | Withdrew" : " | Defeat"))
-        + ". Enemy strength: " + string(_threat) + " to " + string(_remaining)
+        + (_host ? ". Daemonic host: " : ". Enemy strength: ") + string(_threat) + " to " + string(_remaining)
         + ". Killed: " + string(_dead) + ". Wounded: " + string(_wounded) + ". Stabilised: " + string(_saved)
         + ". " + _result.report);
     if (_result.retreat && _fleet.recall_order == "") detachment_recall(_fleet, "Home", "Landing force depleted");
@@ -947,6 +985,7 @@ function ground_assign(_line, _u, _column, _slot) {
     }
     _skill *= clamp(0.75 + _weapon / 600, 0.75, 1.5);
     var _p = chapel_state(_u);
+    if (struct_exists(_u, "recovery_sessions") && _u.recovery_sessions > 0) _skill *= 0.90;
     _skill *= 1 + (_p.resolve - 60) / 500 + (_p.discipline - 60) / 800 + (_p.zeal - 45) / 1000;
     var _m = {priest: chapel_priest(_u), reckless: _p.zeal >= 85 && _p.zeal > _p.discipline,
         protector: _p.calling == "Protector", reach: _reach, unit: _u, column: _column, slot: _slot, hp: _u.hp(), start: _u.hp(), maxhp: max(1, _u.max_health()),
@@ -1122,4 +1161,62 @@ function ground_campaign(_line, _captain, _threat, _fort, _warp = false) {
         }
     }
     return {won: !_retreat && _wins >= 2, wins: _wins, retreat: _retreat, report: _report};
+}
+
+// Both manual and simulated engagements finish before the audience phase.
+// Only cleanse factions engaged under Purge orders, once their last force is gone.
+function detachment_cleanse(_star, _enemy) {
+    var _chaos = _enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS;
+    if (!_chaos && _enemy != eFACTION.TYRANIDS && _enemy != eFACTION.TAU) return false;
+    for (var i = 0; i < instance_number(obj_en_fleet); i++) {
+        var _foe = instance_find(obj_en_fleet, i);
+        if (_foe.orbiting != _star.id || _foe.capital_number + _foe.frigate_number + _foe.escort_number <= 0) continue;
+        if (_foe.owner == _enemy || (_chaos && (_foe.owner == eFACTION.CHAOS || _foe.owner == eFACTION.HERETICS))) return false;
+    }
+    for (var p = 1; p <= _star.planets; p++) {
+        if (_chaos && strike_support(_star,p,_enemy)) return false;
+        if (_enemy == eFACTION.TYRANIDS) {
+            var _cult = strike_feature(_star,p,eP_FEATURES.GENE_STEALER_CULT);
+            if (is_struct(_cult) && struct_exists(_cult,"strike_due") && _cult.strike_due >= 0) return false;
+        }
+        if (_chaos && (_star.p_chaos[p] > 0 || _star.p_demons[p] > 0 || _star.p_traitors[p] > 0)) return false;
+        if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[p] > 0) return false;
+        if (_enemy == eFACTION.TAU && _star.p_tau[p] > 0) return false;
+    }
+    for (var p = 1; p <= _star.planets; p++) {
+        _star.p_influence[p][_enemy] = 0;
+        if (_chaos) {
+            _star.p_influence[p][eFACTION.CHAOS] = 0;
+            _star.p_influence[p][eFACTION.HERETICS] = 0;
+            _star.p_heresy[p] = 0;
+            _star.p_heresy_secret[p] = 0;
+        } else if (_enemy == eFACTION.TYRANIDS) {
+            _star.p_influence[p][eFACTION.GENESTEALER] = 0;
+            if (planet_feature_bool(_star.p_feature[p], eP_FEATURES.GENE_STEALER_CULT)) {
+                delete_features(_star.p_feature[p], eP_FEATURES.GENE_STEALER_CULT);
+            }
+        }
+    }
+    return true;
+}
+
+function detachment_finish_purges(_battles) {
+    var _done = [];
+    for (var i = 0; i < array_length(_battles); i++) {
+        var _battle = _battles[i];
+        if (!instance_exists(_battle.object) || !struct_exists(_battle, "purge_targets")) continue;
+        for (var j = 0; j < array_length(_battle.purge_targets); j++) {
+            var _enemy = _battle.purge_targets[j];
+            if (_enemy == eFACTION.HERETICS) _enemy = eFACTION.CHAOS;
+            var _key = _battle.object.name + "|" + string(_enemy);
+            if (array_contains(_done, _key)) continue;
+            array_push(_done, _key);
+            if (detachment_cleanse(_battle.object, _enemy)) {
+                var _label = _enemy == eFACTION.TAU ? "Tau" : (_enemy == eFACTION.CHAOS ? "Chaos" : "Tyranid");
+                battle_report_add("Purge | " + _battle.object.name + " | " + _label + " influence eliminated across the system.",
+                    obj_controller.turn, obj_ini.sector_handler.date());
+            }
+        }
+        _battle.purge_targets = [];
+    }
 }

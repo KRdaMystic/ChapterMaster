@@ -279,8 +279,8 @@ if (purge == 0) {
         "Orks",
         "Tau",
         "Tyranids",
-        "Chaos",
         "Heretics",
+        "Chaos Space Marines",
         "Daemons",
         "Necrons",
     ];

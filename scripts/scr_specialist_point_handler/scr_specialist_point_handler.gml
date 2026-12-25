@@ -48,9 +48,10 @@ function SpecialistPointHandler() constructor {
 
         forge_master = -1;
         forge_veh_maintenance = {
-            repairs: 0,
+            land_raider:0, small_vehicles:0, repairs:0,
         };
 
+        service_report = specialist_report();
         process_specialist_points();
 
         total_techs = array_length(techs);
@@ -65,6 +66,8 @@ function SpecialistPointHandler() constructor {
         apothecary_string += "#AP Consumption#";
         apothecary_string += $"Healing: {apothecary_points_used}#";
         apothecary_points -= apothecary_points_used;
+        apothecary_points -= service_report.watched;
+        apothecary_string += $"Gene-seed watch: {service_report.watched}#";
         apothecary_string += $"Recruit Screening: {apothecary_training_points}#";
         apothecary_points -= apothecary_training_points;
 
@@ -113,9 +116,14 @@ function SpecialistPointHandler() constructor {
         }
 
         if (forge_veh_maintenance.repairs > 0) {
-            forge_string += $"Vehicle Repairs: {forge_veh_maintenance.repairs}#";
+            forge_points -= forge_veh_maintenance.repairs;
+            forge_string += $"Repairs and surgery: {forge_veh_maintenance.repairs}#";
         }
 
+        var _split = specialist_output(round(forge_points * 1000000) / 1000000, research_points, obj_ini.specialist_orders.workshop);
+        if (abs(_split.fp - forge_points) > 0.00001) forge_string += "Orders: " + string(round(_split.fp - forge_points)) + " FP#";
+        forge_points = _split.fp;
+        research_points = _split.rp;
         forge_string += $"#Total FP: {forge_points}";
 
         forge_points = floor(forge_points);
@@ -138,6 +146,11 @@ function SpecialistPointHandler() constructor {
                 }
             }
 
+            service_report.fp = forge_points;
+            service_report.rp = research_points;
+            service_report.maintenance = round(forge_equipment_maintenance * 10) / 10;
+            service_report.repairs = round(forge_veh_maintenance.repairs * 10) / 10;
+            obj_ini.specialist_orders.previous = service_report;
             forge_queue_logic();
             gene_slave_logic();
             armoury_repairs = {};
@@ -150,7 +163,7 @@ function SpecialistPointHandler() constructor {
         obj_controller.apothecary_string = apothecary_string;
     };
 
-    static calculate_research_points = function(turn_end) {
+    static calculate_research_points = function(turn_end = false) {
         self.turn_end = turn_end;
         try {
             pre_error_wrapped_research_points();
@@ -179,8 +192,8 @@ function SpecialistPointHandler() constructor {
             return;
         }
         array_push(techs, unit);
-        if (unit.technology > 40 && unit.hp() > 0) {
-            research_points += unit.technology - 40;
+        if (unit.hp() > 0) {
+            research_points += max(0, unit.technology - 40);
             var _forge_point_gen = unit.forge_point_generation(false);
             var _unit_forge_gen_data = _forge_point_gen[1];
             if (struct_exists(_unit_forge_gen_data, "crafter")) {
@@ -190,7 +203,8 @@ function SpecialistPointHandler() constructor {
                 at_forge++;
                 master_craft_chance += unit.experience / 50;
             }
-            forge_points += _forge_point_gen[0];
+            // The generator returns net FP. Chapter upkeep below includes this Marine.
+            forge_points += _forge_point_gen[0] + unit.equipment_maintenance_burden();
             var _tech_array_id = array_length(techs) - 1;
             if (unit.has_trait("tech_heretic")) {
                 array_push(heretics, _tech_array_id);
@@ -393,8 +407,8 @@ function SpecialistPointHandler() constructor {
             }
 
             draw_text(xx + 271, yy + item_gap, string_hash_to_newline(_forge_order.forge_points));
-            total_eta += ceil(_forge_order.forge_points / forge_points);
-            draw_text(xx + 376, yy + item_gap, $"{total_eta} turns");
+            if (forge_points > 0) total_eta += ceil(_forge_order.forge_points / forge_points);
+            draw_text(xx + 376, yy + item_gap, forge_points > 0 ? string(total_eta) + " turns" : "Paused");
             if (point_and_click(draw_unit_buttons([xx + 491, yy + item_gap], "X", [0.75, 0.75], c_red))) {
                 array_delete(forge_queue, i, 1);
             }
@@ -408,11 +422,14 @@ function SpecialistPointHandler() constructor {
         var _cur_slave;
         var _lost_gene_slaves = 0;
         var _stack_lost_incubators = [];
+        var _watch = service_report.watched;
         for (var i = 0; i < _slave_length; i++) {
             _cur_slave = _slaves[i];
             if (_cur_slave.num > 0) {
                 _cur_slave.eta--;
-                if (irandom(100000) <= (100 - obj_ini.stability) * _cur_slave.num) {
+                var _risk = specialist_batch_risk(obj_ini.stability, _cur_slave.num, _watch > 0);
+                if (_watch > 0) _watch--;
+                if (random(100000) < _risk) {
                     _cur_slave.num--;
                     _lost_gene_slaves++;
                     scr_add_item("Gene Pod Incubator");

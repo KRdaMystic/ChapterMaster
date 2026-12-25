@@ -91,6 +91,7 @@ function scr_save(save_part, save_id, autosaving = false) {
             LOGGER.info($"Saving to slot {save_id} - part {save_part} started!");
             instance_activate_object(obj_event_log);
             obj_saveload.GameSave.EventLog = obj_event_log.event;
+            obj_saveload.GameSave.BattleReports = obj_event_log.battle_reports;
             if (!autosaving) {
                 obj_saveload.hide = true;
                 obj_controller.invis = true;

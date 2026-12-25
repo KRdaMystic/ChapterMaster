@@ -502,6 +502,7 @@ function scr_enemy_ai_e() {
     var _chaos_meeting = false;
 
     for (var run = 1; run <= planets; run++) {
+        strike_gate_tick(id, run, obj_controller.turn);
         var _p_data = get_planet_data(run);
         var forces_list = [];
         var force_count = 0;
@@ -558,7 +559,7 @@ function scr_enemy_ai_e() {
                         break;
                     case 10:
                         pause = _chaos_meeting;
-                        if (p_guardsmen[run] + p_pdf[run] == 0 && p_chaos[run] > 0 && !pause && obj_controller.faction_status[10] == "War") {
+                        if (p_guardsmen[run] + p_pdf[run] == 0 && (p_chaos[run] > 0 || strike_host(id,run)) && !pause && obj_controller.faction_status[10] == "War") {
                             battle_opponent = 10;
                         }
                         break;

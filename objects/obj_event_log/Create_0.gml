@@ -1,3 +1,5 @@
+battle_reports = [];
+report_top = 1;
 top = 1;
 entries = 0;
 scroll_cool = 0;

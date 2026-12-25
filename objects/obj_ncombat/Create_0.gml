@@ -1,3 +1,5 @@
+gate_support = false;
+gate_host = false;
 field_board = undefined;
 field_assault = false;
 field_fort = 0;

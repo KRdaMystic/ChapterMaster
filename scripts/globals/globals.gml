@@ -103,8 +103,8 @@ global.presence_factions_en = [
     "Orks",
     "Tau",
     "Tyranids",
-    "Chaos",
     "Heretics",
+    "Chaos Space Marines",
     "Daemons",
     "Necrons",
 ];

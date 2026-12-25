@@ -1,3 +1,4 @@
+if (is_struct(strike_current)) exit;
 if (cooldown >= 0) {
     cooldown -= 1;
 }

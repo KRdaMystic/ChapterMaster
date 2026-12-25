@@ -153,7 +153,7 @@ function scr_load(save_part, save_id) {
             instance_create(0, 0, obj_event_log);
         }
         instance_activate_object(obj_event_log);
-        obj_event_log.event = obj_saveload.GameSave.EventLog;
+        event_log_restore(obj_saveload.GameSave);
         LOGGER.info("EVENT LOG Loaded");
 
         obj_saveload.alarm[1] = 5;

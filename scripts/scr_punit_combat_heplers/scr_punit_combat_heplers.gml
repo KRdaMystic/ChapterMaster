@@ -467,7 +467,7 @@ function field_open() {
         _weight += _mass;
     }
     if (!array_length(_foes)) return undefined;
-    var _scale = (4 * threat + 2 * sqr(threat)) * (1 + 0.045 * max(0, field_fort));
+    var _scale = (gate_support ? 1.25 : 1) * (4 * threat + 2 * sqr(threat)) * (1 + 0.045 * max(0, field_fort));
     for (var i = 0; i < array_length(_foes); i++) {
         var _e = _foes[i];
         _e.power = _scale * _e.mass / _weight;
@@ -647,7 +647,7 @@ function field_attack(_b, _t, _e) {
     _e.hp = max(0, _e.hp - _hit);
     _t.fired = true;
     _t.fought = true;
-    field_note(_b, _t.tag + (_charge ? " charged " : _flank ? " flanked " : " hit ") + _e.title + " for " + string(_hit) + (_e.hp <= 0 ? "  /  Destroyed" : ""));
+    field_note(_b, _t.tag + (_charge ? " charged " : (_flank ? " flanked " : " hit ")) + _e.title + " for " + string(_hit) + (_e.hp <= 0 ? "  /  Destroyed" : ""));
     _b.focus = _e.cell;
     for (var i = 0; i < array_length(_b.foes); i++) if (_b.foes[i].hp > 0) return;
     _b.over = true;

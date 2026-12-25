@@ -174,6 +174,10 @@ try {
             }
         }
     }
+    if (gate_host) {
+        battle_enemy_data = strike_host_army(threat);
+        enemy_dudes = string(54 * threat);
+    }
     if (is_undefined(battle_enemy_data) && battle_special != "") {
         enemy_organisations = json_to_gamemaker(working_directory + "/data/battle_organisation_specials.json", json_parse);
         if (struct_exists(enemy_organisations, battle_special)) {
@@ -2001,9 +2005,9 @@ try {
                 u = instance_create(_xxx, 240, obj_enunit);
                 enemy_dudes = "8000";
 
-                u.dudes[1] = "Daemonhost";
+                u.dudes[1] = "Arch Heretic";
                 u.dudes_num[1] = 1;
-                u.dudes[2] = "Chaos Terminator";
+                u.dudes[2] = "Cultist Elite";
                 u.dudes_num[2] = 10;
                 u.dudes[3] = "Cultist Elite";
                 u.dudes_num[3] = 400;
@@ -2013,7 +2017,7 @@ try {
                 u = instance_create(_xxx + 10, 240, obj_enunit);
                 u.dudes[1] = "Chaos Leman Russ";
                 u.dudes_num[1] = 40;
-                u.dudes[2] = "Defiler";
+                u.dudes[2] = "Technical";
                 u.dudes_num[2] = 12;
 
                 u = instance_create(_xxx + 20, 240, obj_enunit);
@@ -2037,9 +2041,9 @@ try {
                 u = instance_create(_xxx + 40, 240, obj_enunit);
                 enemy_dudes = "12000";
 
-                u.dudes[1] = "Greater Daemon of " + string(choose("Slaanesh", "Khorne", "Nurgle", "Tzeentch,", "Tzeentch"));
+                u.dudes[1] = "Arch Heretic";
                 u.dudes_num[1] = 2;
-                u.dudes[2] = "Chaos Terminator";
+                u.dudes[2] = "Cultist Elite";
                 u.dudes_num[2] = 20;
                 u.dudes[3] = "Chaos Basilisk";
                 u.dudes_num[3] = 18;
@@ -2047,7 +2051,7 @@ try {
                 u = instance_create(_xxx + 10, 240, obj_enunit);
                 u.dudes[1] = "Chaos Leman Russ";
                 u.dudes_num[1] = 80;
-                u.dudes[2] = "Defiler";
+                u.dudes[2] = "Technical";
                 u.dudes_num[2] = 20;
                 u.dudes[3] = "Vindicator";
                 u.dudes_num[3] = 10;
@@ -2057,9 +2061,9 @@ try {
                 u.dudes_num[1] = 8000;
                 u.dudes[2] = "Cultist Elite";
                 u.dudes_num[2] = 4000;
-                u.dudes[3] = "Havoc";
+                u.dudes[3] = "Cultist Elite";
                 u.dudes_num[3] = 50;
-                u.dudes[4] = "Chaos Space Marine";
+                u.dudes[4] = "Cultist";
                 u.dudes_num[4] = 50;
             }
             // Chaos Daemons Army
@@ -2617,6 +2621,11 @@ try {
         }
     }
 
+    if (gate_support && !gate_host && battle_special == "") {
+        u = instance_create(_xxx + 50, 240, obj_enunit);
+        u.dudes[1] = choose("Bloodletter", "Daemonette", "Plaguebearer", "Pink Horror");
+        u.dudes_num[1] = 18 * max(1, min(6, threat));
+    }
     // ** Set up player defenses **
     if (player_defenses + player_silos > 0) {
         u = instance_create(-50, 240, obj_pnunit);

@@ -91,6 +91,9 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
     squad = "none";
     base_group = "none";
     job = "none";
+    recovery_sessions = 0;
+    bionic_consent = false;
+    battle_scars = 0;
     downtime_history = [];
     last_voyage_pages = [];
     downtime_turn = -1;
@@ -605,6 +608,7 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
                 }
             }
         }
+        if (!apoth && recovery_sessions > 0) health_portion *= 2;
         new_health = hp() + (m_health / health_portion);
         if (new_health > m_health) {
             new_health = m_health;
@@ -911,7 +915,9 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
             if (scr_item_count("Bionics", _quality) < 1) {
                 return false;
             }
-            scr_add_item("Bionics", -1, _quality);
+            var _issued = scr_add_item("Bionics", -1, _quality);
+            if (_issued == NO_ITEM_IN_ARMOURY) return false;
+            _quality = _issued;
         }
 
         // Apply Health Bonus
@@ -926,6 +932,9 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
 
         alter_body(_target_part, "bionic", _bionic_data);
         bionics++;
+        // Manual or emergency implantation must also clear a pending order.
+        recovery_sessions = 0;
+        bionic_consent = false;
 
         // Stat Modifications
         switch (_target_part) {

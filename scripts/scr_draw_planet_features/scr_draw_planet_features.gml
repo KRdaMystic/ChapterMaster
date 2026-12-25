@@ -159,6 +159,16 @@ function FeatureSelected(_feature, _system, _planet) constructor {
             case eP_FEATURES.MONASTERY:
                 fortress_panel(self, xx, yy, area_width);
                 break;
+            case eP_FEATURES.CHAOS_SHRINE:
+                title = feature.planet_display;
+                generic = true;
+                body = feature.chanting ? "Heretics are calling " + feature.summons + ". Turns until the breach " + string(max(0,feature.ritual_at - obj_controller.turn)) + ". Destroy the mortal force to interrupt the ritual." : "A concealed altar. Eliminate the heretics before they can begin their ritual.";
+                break;
+            case eP_FEATURES.CHAOS_GATE:
+                title = "Chaos Gate";
+                generic = true;
+                body = "The gate summons " + feature.summons + ". Defeat all Chaos forces and send a strike force to destroy the shrine. Reinforcements in " + string(max(0, feature.next_wave - obj_controller.turn)) + " turns.";
+                break;
             case eP_FEATURES.ORKSTRONGHOLD:
                 title = "Ork Stronghold";
                 generic = true;

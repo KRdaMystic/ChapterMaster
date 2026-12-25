@@ -27,6 +27,8 @@ enum eP_FEATURES {
     GENE_STEALER_CULT,
     MISSION,
     ORKSTRONGHOLD,
+    CHAOS_GATE,
+    CHAOS_SHRINE,
 }
 
 // Function creates a new struct planet feature of a  specified type
@@ -40,6 +42,19 @@ function PlanetFeature(_feature_type, _other_data = {}) constructor {
     };
 
     switch (f_type) {
+        case eP_FEATURES.CHAOS_SHRINE:
+            player_hidden = 1;
+            planet_display = "Hidden Shrine";
+            chanting = false;
+            ritual_at = obj_controller.turn + 2;
+            summons = "";
+            break;
+        case eP_FEATURES.CHAOS_GATE:
+            summons = "Chaos Space Marines";
+            player_hidden = 0;
+            planet_display = "Chaos Gate";
+            next_wave = 0;
+            break;
         case eP_FEATURES.GENE_STEALER_CULT:
             PDF_control = 0;
             sealed = 0;
@@ -923,4 +938,550 @@ function send_stc_to_adeptus_mech() {
         }
         instance_destroy();
     }
+}
+
+// Strike operations share this original project resource for older IDE manifests.
+// Persistent campaign state lives on PlanetFeature. Only turn-end owns live unit references.
+function strike_feature(_star, _p, _kind) {
+    var _list = _star.p_feature[_p];
+    for (var i = 0; i < array_length(_list); i++) {
+        if (_list[i].f_type == _kind) return _list[i];
+    }
+    return undefined;
+}
+
+function strike_pending(_star,_p,_kind) {
+    var _feat = strike_feature(_star,_p,_kind);
+    return is_struct(_feat) && struct_exists(_feat,"strike_due") && _feat.strike_due >= 0;
+}
+
+function strike_support(_star, _p, _enemy) {
+    return (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS)
+        && planet_feature_bool(_star.p_feature[_p], eP_FEATURES.CHAOS_GATE);
+}
+
+// Natural gates begin with mortal worshippers. Existing gates keep their old
+// Marine reinforcement cycle through the constructor default on save load.
+function strike_ritual_notice(_star,_p,_text) {
+    if (_star.vision > 0) scr_event_log("red",_star.name + " " + scr_roman(_p) + " | " + _text,_star.name);
+}
+
+function strike_disrupt(_star,_p) {
+    if (_star.p_chaos[_p] > 0 || !planet_feature_bool(_star.p_feature[_p],eP_FEATURES.CHAOS_SHRINE)) return;
+    delete_features(_star.p_feature[_p],eP_FEATURES.CHAOS_SHRINE);
+    strike_ritual_notice(_star,_p,"The cult has fallen. The summoning failed.");
+}
+
+function strike_host(_star,_p) {
+    if (_star.p_demons[_p] <= 0) return false;
+    var _gate = strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
+    return is_struct(_gate) && struct_exists(_gate,"summons") && _gate.summons == "Daemons";
+}
+
+function strike_wave(_star,_p,_gate,_turn) {
+    if (_turn < _gate.next_wave || (struct_exists(_gate,"strike_due") && _gate.strike_due >= 0)) return;
+    _gate.next_wave = _turn + 4;
+    if (_gate.summons == "Daemons") {
+        if (_star.p_demons[_p] >= 6) return;
+        _star.p_demons[_p] = min(6,_star.p_demons[_p] + 1);
+    } else {
+        if (_star.p_traitors[_p] >= 6) return;
+        _star.p_traitors[_p] = min(6,_star.p_traitors[_p] + 1);
+    }
+    strike_ritual_notice(_star,_p,_gate.summons + " emerged through the Chaos Gate.");
+}
+
+function strike_gate_tick(_star,_p,_turn) {
+    var _gate = strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
+    var _site = strike_feature(_star,_p,eP_FEATURES.CHAOS_SHRINE);
+    var _invalid = array_contains(["Dead","Space Hulk","Daemon"],_star.p_type[_p]);
+    if (is_struct(_site) && (_invalid || is_struct(_gate) || _star.p_demons[_p] > 0
+        || planet_feature_bool(_star.p_feature[_p],eP_FEATURES.DAEMONIC_INCURSION))) {
+        delete_features(_star.p_feature[_p],eP_FEATURES.CHAOS_SHRINE);
+        _site = undefined;
+    }
+    if (_invalid) return;
+    if (is_struct(_gate)) {
+        strike_wave(_star,_p,_gate,_turn);
+        return;
+    }
+    var _cult = _star.p_chaos[_p];
+    if (_cult <= 0) {
+        if (is_struct(_site)) strike_disrupt(_star,_p);
+        return;
+    }
+    if (!is_struct(_site)) {
+        if (_star.p_demons[_p] > 0 || planet_feature_bool(_star.p_feature[_p],eP_FEATURES.DAEMONIC_INCURSION)
+            || (_cult < 2 && _star.p_heresy[_p] < 60) || irandom(99) >= 5) return;
+        _site = _star.get_planet_data(_p).add_feature(eP_FEATURES.CHAOS_SHRINE);
+        _site.ritual_at = _turn + 2;
+        return;
+    }
+    if (_turn < _site.ritual_at) return;
+    if (!_site.chanting) {
+        _site.chanting = true;
+        _site.player_hidden = 0;
+        _site.planet_display = "Summoning Ritual";
+        _site.ritual_at = _turn + 3;
+        _site.summons = irandom(99) < (_star.p_heresy[_p] >= 80 ? 65 : 35) ? "Daemons" : "Chaos Space Marines";
+        strike_ritual_notice(_star,_p,"Heretics are summoning " + _site.summons + ". Eliminate the cult within three turns.");
+        return;
+    }
+    var _summons = _site.summons;
+    delete_features(_star.p_feature[_p],eP_FEATURES.CHAOS_SHRINE);
+    _gate = _star.get_planet_data(_p).add_feature(eP_FEATURES.CHAOS_GATE);
+    _gate.summons = _summons;
+    strike_wave(_star,_p,_gate,_turn);
+}
+
+// A summoned host uses its own planetary pool. Legacy ruin daemons retain
+// their scripted encounters. Both ordinary Chaos forces remain targetable.
+function strike_host_army(_strength) {
+    var _n = clamp(ceil(_strength),1,6);
+    var _cols = [
+        {distance:0,enemies:[{name:"Bloodletter",number:20*_n},{name:"Daemonette",number:10*_n}]},
+        {distance:20,enemies:[{name:"Pink Horror",number:12*_n},{name:"Plaguebearer",number:12*_n}]}
+    ];
+    if (_n >= 3) array_push(_cols,{distance:40,enemies:[{name:"Soul Grinder",number:floor(_n/2)}]});
+    if (_n >= 5) array_push(_cols,{distance:50,enemies:[{name:"Greater Daemon of Khorne",number:1}]});
+    return {threat:_n,cols:_cols};
+}
+
+function strike_mark(_star, _p, _enemy, _fleet = noone) {
+    if (_enemy == eFACTION.CHAOS) strike_disrupt(_star,_p);
+    var _feat = undefined;
+    if (_enemy == eFACTION.ORK && _star.p_orks[_p] <= 0) {
+        _feat = strike_feature(_star, _p, eP_FEATURES.ORKSTRONGHOLD);
+        if (!is_struct(_feat)) _feat = strike_feature(_star, _p, eP_FEATURES.ORKWARBOSS);
+    } else if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[_p] <= 0) {
+        _feat = strike_feature(_star, _p, eP_FEATURES.GENE_STEALER_CULT);
+    } else if (strike_support(_star, _p, _enemy) && _star.p_traitors[_p] + _star.p_chaos[_p] + _star.p_demons[_p] <= 0) {
+        _feat = strike_feature(_star, _p, eP_FEATURES.CHAOS_GATE);
+    }
+    if (!is_struct(_feat)) return false;
+    _feat.strike_due = obj_controller.turn;
+    _feat.strike_limit = obj_controller.turn + 3;
+    _feat.strike_party = [];
+    _feat.strike_command = "";
+    _feat.strike_policy = 0;
+    _feat.strike_purge = false;
+    if (instance_exists(_fleet)) {
+        _feat.strike_party = _fleet.op_party;
+        _feat.strike_command = _fleet.command_title;
+        _feat.strike_policy = _fleet.strike_policy;
+        _feat.strike_purge = _fleet.op_order == "Purge enemies";
+    }
+    _feat.player_hidden = 0;
+    if (_enemy == eFACTION.TYRANIDS) _feat.hiding = false;
+    if (_feat.strike_command != "") _feat.strike_limit = obj_controller.turn;
+    if (_enemy == eFACTION.ORK && !struct_exists(_feat, "strike_name")) {
+        var _boss = strike_feature(_star, _p, eP_FEATURES.ORKWARBOSS);
+        _feat.strike_name = is_struct(_boss) ? _boss.name : global.name_generator.GenerateComposite("ork", false);
+    }
+    return true;
+}
+
+// Group deployed survivors by their actual squad, even when equipment differs.
+function strike_roster(_op) {
+    var _groups = [];
+    var _feat = _op.feat;
+    for (var c = 0; c <= obj_ini.companies; c++) {
+        for (var i = 0; i < company_length(c); i++) {
+            var _u = fetch_unit([c,i]);
+            if (!is_struct(_u) || _u.planet_location != _op.p || _u.location_string != _op.star.name
+                || _u.base_group != "astartes" || _u.allegiance != global.chapter_name || _u.hp() <= 0
+                || _u.in_jail() || _u.job != "none" || _u.assignment() != "none" || !_u.controllable()) continue;
+            if (_feat.strike_command != "" && !array_contains(_feat.strike_party,_u.uid)) continue;
+            var _sq = _u.squad == "none" ? undefined : fetch_squad(_u.squad);
+            var _key = is_struct(_sq) ? string(_u.squad) : "loose-" + string(c);
+            var _team = undefined;
+            for (var j = 0; j < array_length(_groups); j++) {
+                if (_groups[j].group == _key && array_length(_groups[j].members) < 10) _team = _groups[j];
+            }
+            var _piece = ground_assign([], _u, noone, i)[0];
+            if (!is_struct(_team)) {
+                _team = _piece;
+                _team.group = _key;
+                _team.title = is_struct(_sq) ? squad_identity(_sq) : "Company " + string(c) + " volunteers";
+                _team.cell = 0;
+                _team.ap = 2;
+                _team.exposure_turns = 0;
+                _team.guard = false;
+                array_push(_groups, _team);
+            } else array_push(_team.members,_piece.members[0]);
+        }
+    }
+    for (var i = 0; i < array_length(_groups); i++) strike_refresh(_groups[i]);
+    array_sort(_groups, function(_a,_b) { return sign(_b.value - _a.value); });
+    return _groups;
+}
+
+function strike_refresh(_t) {
+    ground_refresh(_t);
+    _t.tech = false;
+    _t.psy = false;
+    _t.medic = false;
+    for (var i = 0; i < array_length(_t.members); i++) {
+        var _m = _t.members[i];
+        if (_m.hp <= 0) continue;
+        if (_m.unit.has_role(eROLE.TECHMARINE)) _t.tech = true;
+        if (_m.unit.has_role(eROLE.LIBRARIAN) || _m.unit.has_role(eROLE.CHIEFLIBRARIAN)) _t.psy = true;
+        if (_m.medic) _t.medic = true;
+    }
+    _t.value = _t.power + (_t.tech ? 2 : 0) + (_t.psy ? 2 : 0) + (_t.medic ? 1 : 0);
+}
+
+function strike_create(_star, _p, _feat) {
+    var _kind = _feat.f_type == eP_FEATURES.CHAOS_GATE ? 2 : (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT ? 0 : 1);
+    var _op = {star:_star,p:_p,feat:_feat,kind:_kind,round:1,active:0,page:0,teams:[],started:false,
+        finished:false,won:false,brief:"",intel:false,charges:0,log:"Select up to three squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
+        links:[[1,2],[0,3],[0,4],[1,4,5],[2,3,5],[3,4]], guards:[0,3,2,5,3,5]};
+    if (_kind == 0) {
+        _op.title = "Sever the Bloodline";
+        _op.brief = "The Broodlord escaped the slaughter. Search a cleared tunnel for its trail, then kill it in the nest before it escapes.";
+        _op.zones = ["Landing","Conduit","Sump","Tunnels","Hatchery","Nest"];
+        _op.guards[5] = 10;
+    } else if (_kind == 1) {
+        _op.title = "Decapitation Strike";
+        _op.brief = "Warboss " + _feat.strike_name + " lives. Kill him in the keep. Sabotage the fuel dump to silence his guns and weaken the keep.";
+        _op.zones = ["Approach","Barricade","Scrap yard","Gun pit","Fuel dump","Keep"];
+        _op.guards[5] = 12 + (_feat.f_type == eP_FEATURES.ORKSTRONGHOLD ? 2 * _feat.tier : 0);
+    } else {
+        _op.title = "Seal the Breach";
+        _op.brief = "The fallen host left a Chaos Gate open. Clear the shrine and place three charges. Techmarines and Librarians contribute two per action.";
+        _op.zones = ["Landing","Cloister","Crypt","Altar","Ossuary","Shrine"];
+    }
+    _op.pool = strike_roster(_op);
+    // Cautious Captains request instructions if fewer than ten Marines can enter.
+    if (_op.auto_run && _feat.strike_policy == 1) {
+        var _ready = 0;
+        for (var i = 0; i < min(3,array_length(_op.pool)); i++) _ready += _op.pool[i].alive;
+        if (_ready < 10) _op.auto_run = false;
+    }
+    return _op;
+}
+
+function strike_hit(_op, _t, _risk) {
+    if (_t.alive <= 0) return;
+    var _live = [];
+    for (var i = 0; i < array_length(_t.members); i++) {
+        if (_t.members[i].hp > 0) array_push(_live,_t.members[i]);
+    }
+    var _m = _live[irandom(array_length(_live)-1)];
+    var _hit = ceil(_m.maxhp * random_range(0.24,0.58) * _risk / _t.bond);
+    _m.hp = max(0,_m.hp - _hit);
+    strike_refresh(_t);
+    _op.log = _t.title + (_m.hp > 0 ? " took fire." : " lost a Marine.");
+}
+
+// Move, attack, interact and overwatch all spend the same AP in both modes.
+function strike_action(_op,_t,_act,_to) {
+    if (_op.finished || _t.alive <= 0 || _t.ap <= 0) return false;
+    var _at = _t.cell;
+    var _near = array_contains(_op.links[_at],_to);
+    if (_act == "Move") {
+        if (!_near || _op.guards[_at] > 0 || (_op.kind == 0 && _to == 5 && !_op.intel)) return false;
+        _t.cell = _to;
+        _op.log = _t.title + " advanced to " + _op.zones[_to];
+        if (_op.kind == 0 && !_op.intel && !_t.scouts && !_t.psy && random(1) < 0.5) strike_hit(_op,_t,1);
+    } else if (_act == "Fire") {
+        if ((_to != _at && (!_near || _op.guards[_at] > 0)) || _op.guards[_to] <= 0) return false;
+        if (_to == 5 && _to != _at) return false;
+        var _skill = _t.power + (_at == _to ? _t.shock : _t.heavy);
+        var _damage = max(1,round(_skill * random_range(0.4,0.8)));
+        _op.guards[_to] = max(0,_op.guards[_to]-_damage);
+        _op.log = _t.title + " struck " + _op.zones[_to] + " for " + string(_damage);
+        if (_to == 5 && _op.kind != 2 && !_op.guards[5]) _op.won = true;
+    } else if (_act == "Use") {
+        if (_op.guards[_at] > 0) return false;
+        if (_op.kind == 0 && !_op.intel && _at > 0) {
+            _op.intel = true;
+            _op.log = "Broodlord located. The nest is accessible.";
+        } else if (_op.kind == 1 && _at == 4 && !_op.intel) {
+            _op.intel = true;
+            _op.guards[5] = max(1,_op.guards[5]-6);
+            _op.log = "Fuel dump destroyed. The guns fall silent.";
+        } else if (_op.kind == 2 && _at == 5) {
+            _op.charges = min(3,_op.charges + ((_t.tech || _t.psy) ? 2 : 1));
+            _op.log = "Charges armed " + string(_op.charges) + "/3";
+            _op.won = _op.charges >= 3;
+        } else return false;
+    } else if (_act == "Guard" && !_t.guard) {
+        _t.guard = true;
+        _op.log = _t.title + " covering the approach.";
+    } else return false;
+    _t.fought = true;
+    _t.ap--;
+    if (_op.won) _op.finished = true;
+    return true;
+}
+
+function strike_round(_op) {
+    if (_op.finished) return;
+    var _alive = 0;
+    if (_op.kind == 2) _op.guards[5] += 2;
+    for (var i = 0; i < array_length(_op.teams); i++) {
+        var _t = _op.teams[i];
+        if (!_t.alive) continue;
+        if (_t.guard) _op.guards[_t.cell] = max(_t.cell == 5 && _op.kind != 2 ? 1 : 0,_op.guards[_t.cell]-2);
+        if (!_t.guard && (_op.guards[_t.cell] > 0 || (_op.kind == 1 && !_op.intel && _t.cell > 0))) {
+            strike_hit(_op,_t,1);
+        }
+        if (_op.kind == 2 && _t.cell > 0 && !_t.psy && !is_struct(_t.preacher)) {
+            if (random(1) < 0.45) strike_hit(_op,_t,0.6);
+            _t.exposure_turns++;
+        }
+        _alive += _t.alive;
+        _t.guard = false;
+        _t.ap = 2;
+    }
+    _op.round++;
+    if (!_alive || _op.round > 6) _op.finished = true;
+}
+
+function strike_delegate(_op) {
+    if (!array_length(_op.teams)) {
+        for (var i = 0; i < min(3,array_length(_op.pool)); i++) array_push(_op.teams,_op.pool[i]);
+    }
+    while (!_op.finished) {
+        for (var i = 0; i < array_length(_op.teams); i++) {
+            var _t = _op.teams[i];
+            while (_t.ap > 0 && _t.alive > 0 && !_op.finished) {
+                var _at = _t.cell;
+                if (_op.guards[_at] > 0) strike_action(_op,_t,"Fire",_at);
+                else if (strike_action(_op,_t,"Use",_at)) continue;
+                else if (!strike_action(_op,_t,"Move", _at == 0 ? 2 : (_at == 2 ? 4 : 5))) break;
+            }
+        }
+        strike_round(_op);
+    }
+}
+
+function strike_settle(_op) {
+    var _s = _op.star;
+    var _p = _op.p;
+    var _feat = _op.feat;
+    if (_feat.strike_due < 0) return;
+    _feat.strike_due = -1;
+    _feat.strike_party = [];
+    var _dead = [];
+    var _wounds = 0;
+    var _names = "";
+    var _honoured = [];
+    ground_bonds(_op.teams,_op.won);
+    for (var i = 0; i < array_length(_op.teams); i++) {
+        var _t = _op.teams[i];
+        _names += " / " + _t.title;
+        if (_op.won && _t.fought && is_struct(_t.squad) && !array_contains(_honoured,_t.squad)) {
+            array_push(_honoured,_t.squad);
+            if (!struct_exists(_t.squad,"strike_honours")) _t.squad.strike_honours = [];
+            array_push(_t.squad.strike_honours,_op.title + " at " + _s.name + " " + scr_roman(_p));
+        }
+        var _save = _op.won && _t.medic;
+        for (var j = 0; j < array_length(_t.members); j++) {
+            var _m = _t.members[j];
+            var _u = _m.unit;
+            if (_m.hp <= 0 && _save) {
+                _m.hp = 1;
+                _save = false;
+            }
+            if (_m.hp <= 0) {
+                array_push(_dead,_u.uid);
+                continue;
+            }
+            if (_m.hp < _m.start) {
+                _u.add_or_sub_health(_m.hp - _m.start);
+                specialist_wound(_u);
+                _wounds++;
+            }
+            if (_t.exposure_turns > 0) _u.edit_corruption(_t.exposure_turns);
+            if (_t.fought) _u.add_exp(_op.won ? 3 : 1);
+        }
+    }
+    for (var c = 0; c <= obj_ini.companies && array_length(_dead); c++) {
+        for (var j = company_length(c)-1; j >= 0; j--) {
+            var _u = fetch_unit([c,j]);
+            if (!is_struct(_u) || !array_contains(_dead,_u.uid)) continue;
+            _s.p_player[_p] = max(0,_s.p_player[_p]-_u.get_unit_size());
+            _u.kill(true,true);
+        }
+    }
+    if (_op.won) {
+        if (_op.kind == 0) {
+            delete_features(_s.p_feature[_p],eP_FEATURES.GENE_STEALER_CULT);
+            _s.p_influence[_p][eFACTION.TYRANIDS] = 0;
+            _s.p_influence[_p][eFACTION.GENESTEALER] = 0;
+        } else if (_op.kind == 1) {
+            var _boss = strike_feature(_s,_p,eP_FEATURES.ORKWARBOSS);
+            if (is_struct(_boss)) {
+                with (_boss) kill_warboss();
+                obj_controller.faction_defeated[eFACTION.ORK] = 1;
+            }
+            delete_features(_s.p_feature[_p],eP_FEATURES.ORKSTRONGHOLD);
+        } else delete_features(_s.p_feature[_p],eP_FEATURES.CHAOS_GATE);
+        if (_feat.strike_purge && _op.kind != 1) detachment_cleanse(_s,_op.kind == 2 ? eFACTION.CHAOS : eFACTION.TYRANIDS);
+    } else {
+        if (_op.kind == 0) _s.p_tyranids[_p] = max(1,_s.p_tyranids[_p]);
+        if (_op.kind == 1) _s.p_orks[_p] = max(1,_s.p_orks[_p]);
+        if (_op.kind == 2) {
+            if (_feat.summons == "Daemons") _s.p_demons[_p] = max(1,_s.p_demons[_p]);
+            else _s.p_traitors[_p] = max(1,_s.p_traitors[_p]);
+        }
+    }
+    var _target = _op.kind == 1 ? " / Warboss " + _feat.strike_name : "";
+    var _report = "Strike | " + _s.name + " " + scr_roman(_p) + " | " + _op.title + _target
+        + (_op.won ? " | Objective destroyed" : " | Enemy regrouped") + " | " + _feat.strike_command + _names
+        + " | Killed " + string(array_length(_dead)) + " | Wounded " + string(_wounds);
+    battle_report_add(_report,obj_controller.turn,obj_ini.sector_handler.date());
+    _op.log = _report;
+}
+
+// The queue is built once, after both turn-end combat loops, before purge cleanup.
+function strike_collect() {
+    var _pending = [];
+    with (obj_star) {
+        for (var p = 1; p <= planets; p++) {
+            for (var j = 0; j < array_length(p_feature[p]); j++) {
+                var _feat = p_feature[p][j];
+                if (!struct_exists(_feat,"strike_due") || _feat.strike_due < 0 || _feat.strike_due > obj_controller.turn) continue;
+                if (p_type[p] == "Dead" || (_feat.f_type == eP_FEATURES.CHAOS_GATE && p_chaos[p]+p_traitors[p]+p_demons[p] > 0)
+                    || (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT && p_tyranids[p] > 0)
+                    || (array_contains([eP_FEATURES.ORKSTRONGHOLD,eP_FEATURES.ORKWARBOSS],_feat.f_type) && p_orks[p] > 0)) {
+                    _feat.strike_due = -1;
+                    continue;
+                }
+                array_push(_pending,{star:id,p:p,feat:_feat});
+            }
+        }
+    }
+    return _pending;
+}
+
+/// @self Id.Instance.obj_turn_end
+function strike_next() {
+    if (is_undefined(strike_queue)) strike_queue = strike_collect();
+    while (array_length(strike_queue)) {
+        var _pending = array_pop(strike_queue);
+        var _op = strike_create(_pending.star,_pending.p,_pending.feat);
+        if (_op.auto_run || obj_controller.turn > _op.feat.strike_limit) {
+            if (_op.auto_run) strike_delegate(_op);
+            strike_settle(_op);
+        } else {
+            strike_current = _op;
+            return true;
+        }
+    }
+    return false;
+}
+
+function strike_button(_x,_y,_w,_label,_selected = false) {
+    var _over = point_in_rectangle(device_mouse_x_to_gui(0),device_mouse_y_to_gui(0),_x,_y,_x+_w,_y+42);
+    var _ink = _selected ? $83d2eb : $add1be;
+    field_box(_x,_y,_w,42,_over ? $424739 : (_selected ? $2a382d : $201f19));
+    field_box(_x,_y,_w,42,_over ? c_white : _ink,true);
+    field_text(_x+12,_y+9,_label,_w-24,_ink,1.05);
+    return _over && mouse_check_button_pressed(mb_left);
+}
+
+/// @self Id.Instance.obj_turn_end
+function strike_draw(_op) {
+    draw_set_alpha(1);
+    draw_set_halign(fa_left);
+    draw_set_valign(fa_top);
+    draw_set_font(fnt_40k_14b);
+    var _gold = $83d2eb;
+    var _green = $add1be;
+    var _red = $798fea;
+    field_box(0,0,1600,900,$110f0c);
+    field_box(48,36,1504,832,$574837,true);
+    field_text(88,70,"STRIKE OPERATIONS     /     " + _op.star.name + " " + scr_roman(_op.p),1200,_green);
+    field_text(88,109,_op.title,1400,_gold,1.8);
+    field_text(88,170,_op.brief,1410,c_white,1.1);
+    field_text(88,736,_op.log,1410,_gold,1.1);
+    if (_op.finished) {
+        field_text(88,337,_op.won ? "OBJECTIVE DESTROYED" : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
+        field_text(88,405,"The operation has been entered in Battle Reports.",1400,c_white);
+        if (strike_button(88,795,280,"Continue")) {
+            strike_current = undefined;
+            alarm[1] = 1;
+        }
+        return;
+    }
+    var _line = _op.teams;
+    if (!_op.started) {
+        var _total = array_length(_op.pool);
+        field_text(88,219,"AVAILABLE ON THE SURFACE     /     " + string(array_length(_line)) + " of 3 selected     /     "
+            + string(max(0,_op.feat.strike_limit-obj_controller.turn)) + " turns to postpone",1350,_green);
+        if (!_total) field_text(88,320,"No eligible Marines here. Postpone and land reinforcements, or abandon the objective.",1400,_red);
+        for (var i = 0; i < 8; i++) {
+            var _index = _op.page * 8 + i;
+            if (_index >= _total) break;
+            var _t = _op.pool[_index];
+            var _pos = array_get_index(_line,_t);
+            var _desc = (_pos >= 0 ? "[X]   " : "[   ]   ") + _t.title + "     /     " + string(_t.alive) + " Marines"
+                + "     /     " + string(ceil(_t.hp)) + " HP"
+                + (is_struct(_t.squad) ? "     /     Cohesion " + string(_t.squad.cohesion) : "")
+                + (_t.tech ? "     Techmarine" : "") + (_t.psy ? "     Librarian" : "") + (_t.medic ? "     Apothecary" : "")
+                + (is_struct(_t.preacher) ? "     Chaplain" : "") + (_t.scouts ? "     Scouts" : "");
+            if (strike_button(88,264+i*50,1400,_desc,_pos >= 0)) {
+                if (_pos >= 0) array_delete(_line,_pos,1);
+                else if (array_length(_line) < 3) array_push(_line,_t);
+            }
+        }
+        if (_op.page > 0 && strike_button(88,675,160,"Previous")) _op.page--;
+        if ((_op.page+1)*8 < _total && strike_button(270,675,160,"Next")) _op.page++;
+        if (array_length(_line) && strike_button(88,795,270,"Lead strike",true)) _op.started = true;
+        if (_total && strike_button(374,795,360,array_length(_line) ? "Delegate selected squads" : "Delegate selection and strike")) {
+            strike_delegate(_op);
+            strike_settle(_op);
+        }
+        if (obj_controller.turn < _op.feat.strike_limit && strike_button(975,795,240,"Postpone")) {
+            _op.feat.strike_due = obj_controller.turn + 1;
+            strike_current = undefined;
+            alarm[1] = 1;
+        }
+        if (strike_button(1230,795,258,"Abandon")) {
+            _op.finished = true;
+            strike_settle(_op);
+        }
+        return;
+    }
+    field_text(88,223,"ROUND " + string(_op.round) + " / 6     |     Two actions per squad. Click a linked zone to advance or fire.",1300,_green);
+    var _x = [90,370,370,650,650,930];
+    var _y = [437,303,572,303,572,437];
+    draw_set_color($776e5b);
+    for (var i = 0; i < 6; i++) {
+        for (var j = 0; j < array_length(_op.links[i]); j++) {
+            var _n = _op.links[i][j];
+            draw_line_width(_x[i]+105,_y[i]+42,_x[_n]+105,_y[_n]+42,3);
+        }
+    }
+    for (var i = 0; i < array_length(_line); i++) {
+        var _t = _line[i];
+        if (strike_button(1175,280+104*i,318,string(i+1)+"  "+_t.title,i == _op.active)) _op.active = i;
+        field_text(1176,330+104*i,string(_t.alive)+" alive   |   "+string(_t.ap)+" AP   |   "+_op.zones[_t.cell],312,_green);
+    }
+    var _unit = _line[_op.active];
+    for (var i = 0; i < 6; i++) {
+        var _here = _unit.cell == i;
+        var _tag = "";
+        for (var j = 0; j < array_length(_line); j++) {
+            if (_line[j].cell == i && _line[j].alive > 0) _tag += " [" + string(j+1) + "]";
+        }
+        var _foes = _op.guards[i];
+        var _label = _op.zones[i] + _tag;
+        if (strike_button(_x[i],_y[i],210,_label,_here)) {
+            var _act = _here || (_foes && i != 5) ? "Fire" : "Move";
+            if (!strike_action(_op,_unit,_act,i)) _op.log = "Check AP and route. Clear your zone before moving. Search before entering the nest.";
+        }
+        field_box(_x[i],_y[i]+42,210,38,$201f19);
+        field_text(_x[i]+12,_y[i]+48,_foes ? "Hostiles  "+string(_foes) : "Clear",186,_foes ? _red : _green);
+    }
+    field_text(88,686,"Click your own zone to assault. Guard blocks one round of enemy fire. Switch squads using the roster.",1400,c_white);
+    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3"];
+    if (strike_button(88,795,310,_use[_op.kind],true) && !strike_action(_op,_unit,"Use",_unit.cell)) _op.log = "Clear the required zone and spend one AP there.";
+    if (strike_button(418,795,195,"Guard")) strike_action(_op,_unit,"Guard",_unit.cell);
+    if (strike_button(967,795,245,"End round")) strike_round(_op);
+    if (strike_button(1230,795,258,"Withdraw")) _op.finished = true;
+    if (_op.finished) strike_settle(_op);
 }

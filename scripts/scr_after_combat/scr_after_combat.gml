@@ -238,6 +238,7 @@ function after_battle_part2() {
         if (marine_dead[i] || ally[i]) {
             continue;
         }
+        specialist_wound(_unit);
         after_battle_slime_and_equipment_maintenance(_unit);
         if (_destroy_tomb) {
             _destroy_tomb = check_for_plasma_bomb_and_tomb(_unit);
