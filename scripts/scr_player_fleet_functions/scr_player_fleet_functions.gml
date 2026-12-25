@@ -1405,7 +1405,7 @@ function detachment_order_menu(_fleet, _left, _y, _span) {
     }
     var _help = "Clear hostile fleets and worlds, defend Imperial worlds, or answer a Beast Hunt or training request.";
     if (detachment_standing_order(_fleet)) {
-        _help = "Choose Here or send the whole fleet to its first system. The Captain seeks new targets until recalled. Set a tour limit in Dispatches.";
+        _help = "Choose Here or send the fleet to a system. Captains recover artifacts and STCs on cleared worlds. STCs need a landed Techmarine.";
     } else if (_fleet.op_order == "Governor mission") {
         _help = "Choose Here or send the whole fleet to a star for one governor assignment.";
     }
@@ -1423,8 +1423,76 @@ function detachment_finish_order(_fleet, _result) {
     if (_fleet.recall_order == "") detachment_close(_fleet, _result);
 }
 
+// Only Marines who actually embarked can bring finds back from this landing.
+function detachment_secure_finds(_fleet, _party) {
+    var _star = _fleet.orbiting;
+    var _p = _fleet.op_planet;
+    if (!detachment_standing_order(_fleet) || !array_length(_party) || _p <= 0
+        || !instance_exists(_star) || _star.name != _fleet.op_system) return;
+    var _sites = _star.p_feature[_p];
+    var _found = false;
+    for (var i = 0; i < array_length(_sites); i++) {
+        var _site = _sites[i];
+        if (!is_struct(_site)) continue;
+        if (struct_exists(_site,"strike_due") && _site.strike_due >= 0) return;
+        if (_site.f_type == eP_FEATURES.ARTIFACT || _site.f_type == eP_FEATURES.STC_FRAGMENT) _found = true;
+    }
+    if (!_found || _star.p_demons[_p] > 0) return;
+    var _world = _star.get_planet_data(_p);
+    var _enemies = [eFACTION.ORK,eFACTION.TYRANIDS,eFACTION.NECRONS,eFACTION.CHAOS,eFACTION.HERETICS,eFACTION.TAU,eFACTION.ELDAR];
+    for (var i = 0; i < array_length(_enemies); i++) {
+        var _fac = _enemies[i];
+        if (detachment_hostile(_fac) && _world.planet_forces[_fac] > 0) return;
+    }
+    var _tech = false;
+    for (var i = 0; i < array_length(_party); i++) {
+        if (_party[i].IsSpecialist(SPECIALISTS_TECHMARINES)) _tech = true;
+    }
+    var _ship = _party[0].ship_location;
+    var _owner = _world.current_owner;
+    var _vault = _owner == eFACTION.MECHANICUS || (_world.origional_owner == eFACTION.MECHANICUS && _world.planet_type == "Forge");
+    var _report = "Recovery | " + _star.name + " " + scr_roman(_p);
+    for (var i = array_length(_sites)-1; i >= 0; i--) {
+        var _site = _sites[i];
+        if (!is_struct(_site)) continue;
+        if (_site.f_type == eP_FEATURES.STC_FRAGMENT) {
+            _site.player_hidden = 0;
+            if (_vault) {
+                _report += " | STC left in Mechanicus vault for your decision";
+                continue;
+            }
+            if (!_tech) {
+                _report += " | STC located, landing party needs a Techmarine";
+                continue;
+            }
+            if (!scr_add_stc_fragment(true)) {
+                _report += " | STC left on site, research inventory full";
+                continue;
+            }
+            _report += " | STC fragment secured for decryption";
+        } else if (_site.f_type == eP_FEATURES.ARTIFACT) {
+            _site.player_hidden = 0;
+            // Leave contested diplomatic claims for a player-led negotiation.
+            if (_owner == eFACTION.MECHANICUS || _owner == eFACTION.INQUISITION
+                || _owner == eFACTION.ECCLESIARCHY || _owner == eFACTION.ELDAR) {
+                _report += " | Artifact located, local claim requires your decision";
+                continue;
+            }
+            var _id = scr_add_artifact("random","random",4,obj_ini.ship[_ship],_ship);
+            var _item = fetch_artifact(_id);
+            _report += " | Artifact secured aboard " + obj_ini.ship[_ship] + " (" + _item.get_type_name() + ")";
+            if (_item.is_heretical()) {
+                for (var j = 0; j < array_length(_party); j++) _party[j].edit_corruption(choose(0,2,4,6,8));
+            }
+        } else continue;
+        array_delete(_sites,i,1);
+    }
+    detachment_log_battle(_fleet,_report);
+}
+
 // Recover only the Marines this order dispatched. Use live ship capacity after losses.
 function detachment_recover(_fleet) {
+    var _embarked = [];
     var _ships = _fleet.full_ship_array();
     for (var i = array_length(_fleet.op_party) - 1; i >= 0; i--) {
         var _u = fetch_unit_uid(_fleet.op_party[i]);
@@ -1438,12 +1506,16 @@ function detachment_recover(_fleet) {
                 if (_loc != _fleet.op_system && !(_loc == "home" && obj_ini.home_name == _fleet.op_system)) continue;
                 if (obj_ini.ship_carrying[_s] + _u.get_unit_size() > obj_ini.ship_capacity[_s]) continue;
                 _u.load_marine(_s, _fleet.orbiting);
-                if (_u.planet_location < 1) break;
+                if (_u.planet_location < 1) {
+                    if (_u.ship_location == _s && _u.base_group == "astartes" && _u.allegiance == global.chapter_name) array_push(_embarked,_u);
+                    break;
+                }
             }
             if (_u.planet_location > 0) continue;
         }
         array_delete(_fleet.op_party, i, 1);
     }
+    detachment_secure_finds(_fleet,_embarked);
     if (array_length(_fleet.op_party)) {
         detachment_hold(_fleet, "Waiting for recovery or transport space");
         return false;

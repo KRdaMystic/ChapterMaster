@@ -833,6 +833,17 @@ function detachment_remove_enemy_ship(_target) {
     else _target.fleet.escort_number--;
 }
 
+// Apply once on the transition from a defended Tau world to zero ground strength.
+function tau_world_cleared(_world) {
+    if (_world.current_owner != eFACTION.TAU) return "";
+    if (obj_controller.faction_status[eFACTION.TAU] != "War") {
+        scr_audience(eFACTION.TAU,"declare_war",-20,"War",3,2);
+        return " | Tau declared war";
+    }
+    alter_disposition(eFACTION.TAU,-5);
+    return " | Tau relations worsened";
+}
+
 function detachment_ground(_fleet, _captain, _battle, _data) {
     var _star = _battle.object;
     var _p = _battle.planet;
@@ -918,6 +929,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         _star.p_player[_p] = max(0, _star.p_player[_p] - _u.get_unit_size());
         _u.kill(true, true);
     }
+    var _response = "";
     var _remaining = _threat;
     if (_won) {
         _remaining = max(0, _threat - (_result.wins == 3 ? 2 : 1));
@@ -930,6 +942,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         }
         if (!_remaining) {
             _star.p_raided[_p] = 1;
+            if (_enemy == eFACTION.TAU) _response = tau_world_cleared(_world);
             if (_enemy != eFACTION.NECRONS) strike_mark(_star,_p,_enemy,_ordered ? _fleet : noone);
             if (_enemy == eFACTION.TYRANIDS) {
 
@@ -938,7 +951,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         }
     }
     detachment_log_battle(_fleet, "Ground | " + _world.name() + (_won ? " | Victory" : (_result.retreat ? " | Withdrew" : " | Defeat"))
-        + (_contact == "" ? "" : " | " + _contact)
+        + _response + (_contact == "" ? "" : " | " + _contact)
         + (_host ? ". Daemonic host: " : ". Enemy strength: ") + string(_threat) + " to " + string(_remaining)
         + ". Killed: " + string(_dead) + ". Wounded: " + string(_wounded) + ". Stabilised: " + string(_saved)
         + ". " + _result.report);

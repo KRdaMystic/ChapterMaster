@@ -515,6 +515,7 @@ if (defeat == 0 && reduce_power) {
 
         if ((new_power <= 0) && (enemy_power > 0)) {
             battle_object.p_raided[battle_id] = 1;
+            if (enemy == eFACTION.TAU && battle_special == "") tau_world_cleared(p_data);
             if (battle_special == "" && !leader && enemy != eFACTION.NECRONS && strike_mark(battle_object,battle_id,enemy)) {
                 combat_log.push("Strike objective located. Select a squad at turn end.",eMSG_COLOR.YELLOW);
                 if (enemy == eFACTION.TYRANIDS && p_data.current_owner == enemy) p_data.return_to_first_owner(true);
