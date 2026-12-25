@@ -3,6 +3,13 @@ if (!field_checked && fadein <= 1 && started == 0 && !instance_exists(obj_popup)
     field_checked = true;
     try {
         field_board = field_open();
+        if (is_struct(field_board) && instance_exists(battle_object)) {
+            var _contact = strike_command_contact(battle_object,battle_id,enemy);
+            if (_contact != "") {
+                field_note(field_board,"Enemy commander: " + _contact);
+                combat_log.push("Enemy commander: " + _contact,eMSG_COLOR.YELLOW);
+            }
+        }
     } catch (_exception) {
         LOGGER.exception("Planetary map setup failed. Using classic battle", _exception);
         field_board = undefined;

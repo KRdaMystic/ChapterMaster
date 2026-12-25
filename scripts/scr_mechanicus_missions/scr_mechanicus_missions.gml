@@ -137,7 +137,7 @@ function accept_mechanicus_tomb_mission() {
     var _planet = false;
     var _star = pop_data.star;
     for (var i = 1; i <= _star.planets; i++) {
-        if (awake_tomb_world(_star.p_feature[i]) != 0) {
+        if (awake_tomb_world(_star.p_feature[i]) == 1) {
             _planet = i;
             break;
         }

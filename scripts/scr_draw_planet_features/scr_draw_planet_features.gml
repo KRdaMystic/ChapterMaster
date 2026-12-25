@@ -117,7 +117,7 @@ function FeatureSelected(_feature, _system, _planet) constructor {
                     body = "Exterminatus and standard imperial armaments are no proof against the Necron Scourge with any luck those sealed within this tomb will remain there";
                 } else if (feature.awake) {
                     title = "Awake Tomb";
-                    body = "The Cursed ranks of living metal spew forth from the Necron tomb below";
+                    body = "Reduce Necron strength below 3 to launch a tomb closure strike. A Plasma Bomb can seal it immediately in manual combat.";
                 }
                 break;
             case eP_FEATURES.ARTIFACT:
@@ -228,6 +228,9 @@ function FeatureSelected(_feature, _system, _planet) constructor {
                 feature.planet_draw_feature_selected();
         }
         if (generic) {
+            if (struct_exists(feature,"commander") && is_struct(feature.commander)) {
+                body = strike_command_history(feature.commander) + "\n\n" + body;
+            }
             draw_text_ext_transformed(xx + (area_width / 2), yy + 5, title, -1, area_width - 20, 2, 2, 0);
 
             draw_set_halign(fa_left);

@@ -515,7 +515,7 @@ if (defeat == 0 && reduce_power) {
 
         if ((new_power <= 0) && (enemy_power > 0)) {
             battle_object.p_raided[battle_id] = 1;
-            if (battle_special == "" && !leader && strike_mark(battle_object,battle_id,enemy)) {
+            if (battle_special == "" && !leader && enemy != eFACTION.NECRONS && strike_mark(battle_object,battle_id,enemy)) {
                 combat_log.push("Strike objective located. Select a squad at turn end.",eMSG_COLOR.YELLOW);
                 if (enemy == eFACTION.TYRANIDS && p_data.current_owner == enemy) p_data.return_to_first_owner(true);
             }
@@ -538,7 +538,11 @@ if (defeat == 0 && reduce_power) {
             _newline = "Plasma Bomb used to seal the Necron Tomb.";
             combat_log.push(_newline, eMSG_COLOR.YELLOW);
             seal_tomb_world(p_data.features);
-        } else if (plasma_bomb <= 0) {
+        } else if (battle_special == "" && enemy_power > 0 && strike_mark(battle_object,battle_id,enemy)) {
+            p_data.edit_forces(enemy,0);
+            battle_object.p_raided[battle_id] = 1;
+            combat_log.push("The survivors retreat underground. Seal the Necron Tomb at turn end.",eMSG_COLOR.YELLOW);
+        } else {
             p_data.edit_forces(enemy, 3);
             if (dropping) {
                 _newline = "Deep Strike Ineffective; Plasma Bomb required";

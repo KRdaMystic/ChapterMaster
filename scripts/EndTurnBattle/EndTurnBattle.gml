@@ -838,12 +838,11 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
     var _p = _battle.planet;
     var _enemy = _battle.opponent;
     _data.manual_reason = "Special enemy or planetary conditions";
-    // Keep battles with diplomatic, tomb or special victory conditions interactive.
+    // Keep battles with diplomatic or special victory conditions interactive.
     if (!array_contains([eFACTION.ORK, eFACTION.TAU, eFACTION.CHAOS, eFACTION.HERETICS,
         eFACTION.TYRANIDS, eFACTION.NECRONS], _enemy)) return false;
     var _ordered = _battle.pobject != noone && detachment_ordered_landing(_fleet, _battle);
-    // 0 = dormant, 1 = awake, 2 = no tomb. Only an awake tomb needs manual resolution.
-    if ((_star.p_demons[_p] > 0 && !strike_host(_star,_p)) || (_enemy == eFACTION.NECRONS && awake_tomb_world(_star.p_feature[_p]) == 1)
+    if ((_star.p_demons[_p] > 0 && !strike_host(_star,_p))
         || (!_ordered && planet_feature_bool(_star.p_feature[_p], eP_FEATURES.GENE_STEALER_CULT))) return false;
     var _world = new PlanetData(_p, _star);
     var _host = _enemy == eFACTION.CHAOS && strike_host(_star,_p);
@@ -872,6 +871,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         _line = ground_assign(_line, _party[i], noone, i);
     }
     var _fort = _world.current_owner <= eFACTION.ECCLESIARCHY ? _world.fortification_level : 0;
+    var _contact = strike_command_contact(_star,_p,_enemy);
     var _gate = strike_support(_star,_p,_enemy);
     var _result = ground_campaign(_line, _captain, _threat * (_gate ? 1.15 : 1), _fort, _gate || _enemy == eFACTION.CHAOS);
     var _won = _result.won;
@@ -924,9 +924,13 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         if (_host) _star.p_demons[_p] = _remaining;
         else _remaining = _world.edit_forces(_enemy,_remaining);
         obj_controller.requisition += 6 * sqr(min(6, ceil(_threat)));
+        if (_enemy == eFACTION.NECRONS && _remaining < 3 && strike_mark(_star,_p,_enemy,_ordered ? _fleet : noone)) {
+            _remaining = 0;
+            _contact = "Tomb breached / " + strike_command_contact(_star,_p,_enemy);
+        }
         if (!_remaining) {
             _star.p_raided[_p] = 1;
-            strike_mark(_star,_p,_enemy,_ordered ? _fleet : noone);
+            if (_enemy != eFACTION.NECRONS) strike_mark(_star,_p,_enemy,_ordered ? _fleet : noone);
             if (_enemy == eFACTION.TYRANIDS) {
 
                 if (_world.current_owner == _enemy) _world.return_to_first_owner(true);
@@ -934,6 +938,7 @@ function detachment_ground(_fleet, _captain, _battle, _data) {
         }
     }
     detachment_log_battle(_fleet, "Ground | " + _world.name() + (_won ? " | Victory" : (_result.retreat ? " | Withdrew" : " | Defeat"))
+        + (_contact == "" ? "" : " | " + _contact)
         + (_host ? ". Daemonic host: " : ". Enemy strength: ") + string(_threat) + " to " + string(_remaining)
         + ". Killed: " + string(_dead) + ". Wounded: " + string(_wounded) + ". Stabilised: " + string(_saved)
         + ". " + _result.report);

@@ -1794,7 +1794,7 @@ function PlanetData(_planet, _system) constructor {
         // increasing necrons
         if (array_length(features) != 0) {
             var has_awake_tomb = false, nfleet = 0;
-            if (awake_tomb_world(features) == 1) {
+            if (awake_tomb_world(features) == 1 && !strike_pending(system,planet,eP_FEATURES.NECRON_TOMB)) {
                 has_awake_tomb = true;
             }
             if (has_awake_tomb) {

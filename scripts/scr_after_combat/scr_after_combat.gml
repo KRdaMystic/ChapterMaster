@@ -211,8 +211,8 @@ function check_for_plasma_bomb_and_tomb(unit) {
     var _planet = obj_ncombat.battle_id;
     var _necron_strength = _star.p_necrons[_planet];
     if (unit.gear() == "Plasma Bomb") {
-        if (obj_ncombat.enemy == eFACTION.NECRONS && awake_tomb_world(_star.p_feature[_planet])) {
-            if (((_necron_strength - 2) < 3 && obj_ncombat.dropping) || (_necron_strength - 1) < 3) {
+        if (obj_ncombat.enemy == eFACTION.NECRONS && awake_tomb_world(_star.p_feature[_planet]) == 1) {
+            if (_necron_strength - ((obj_ncombat.dropping || obj_ncombat.defending) ? 1 : 2) < 3) {
                 obj_ncombat.plasma_bomb += 1;
                 unit.update_gear("", false, false);
                 return false;

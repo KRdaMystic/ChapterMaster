@@ -219,31 +219,28 @@ function awake_necron_star(star) {
     return 0;
 }
 
-//returns 1 if awake tomb world on planet 0 if tombs on planet but not awake and 2 if no tombs on planet
+// 1 active, 0 available to awaken, 2 absent or permanently sealed.
 function awake_tomb_world(planet) {
-    var awake_tomb = 0;
-    var tombs = search_planet_features(planet, eP_FEATURES.NECRON_TOMB);
-    if (array_length(tombs) > 0) {
-        for (var tomb = 0; tomb < array_length(tombs); tomb++) {
-            if (planet[tombs[tomb]].awake == 1) {
-                awake_tomb = 1;
-            }
-            if (awake_tomb == 1) {
-                break;
-            }
-        }
-        return awake_tomb;
+    var _state = 2;
+    var _indices = search_planet_features(planet,eP_FEATURES.NECRON_TOMB);
+    for (var i = 0; i < array_length(_indices); i++) {
+        var _site = planet[_indices[i]];
+        if (_site.sealed) continue;
+        if (_site.awake) return 1;
+        _state = 0;
     }
-    return 2;
+    return _state;
 }
 
-//selas a tomb world and switche off awake so will no longer spawn necrons or necron fleets
+// Seal the entire complex and cancel pending strikes, including after scripted closures.
 function seal_tomb_world(planet) {
     var tombs = search_planet_features(planet, eP_FEATURES.NECRON_TOMB);
     if (array_length(tombs) > 0) {
         for (var tomb = 0; tomb < array_length(tombs); tomb++) {
             planet[tombs[tomb]].awake = 0;
             planet[tombs[tomb]].sealed = 1;
+            planet[tombs[tomb]].strike_due = -1;
+            planet[tombs[tomb]].player_hidden = 0;
             planet[tombs[tomb]].planet_display = "Sealed Necron Tomb";
             break;
         }
@@ -255,7 +252,7 @@ function awaken_tomb_world(planet) {
     var tombs = search_planet_features(planet, eP_FEATURES.NECRON_TOMB);
     if (array_length(tombs) > 0) {
         for (var tomb = 0; tomb < array_length(tombs); tomb++) {
-            if (planet[tombs[tomb]].awake == 0) {
+            if (!planet[tombs[tomb]].sealed && planet[tombs[tomb]].awake == 0) {
                 planet[tombs[tomb]].awake = 1;
                 planet[tombs[tomb]].planet_display = "Active Necron Tomb";
                 break;
@@ -945,13 +942,90 @@ function send_stc_to_adeptus_mech() {
 function strike_feature(_star, _p, _kind) {
     var _list = _star.p_feature[_p];
     for (var i = 0; i < array_length(_list); i++) {
-        if (_list[i].f_type == _kind) return _list[i];
+        if (is_struct(_list[i]) && _list[i].f_type == _kind) return _list[i];
     }
     return undefined;
 }
 
+// The site owns the record. Never put instance IDs, squad references or
+// generated methods in it: PlanetFeature.load_json_data restores plain data.
+function strike_commander(_site) {
+    if (!is_struct(_site)) return undefined;
+    if (struct_exists(_site,"commander") && is_struct(_site.commander)) return _site.commander;
+    var _rank = "";
+    var _name = "";
+    var _zone = 5;
+    var _primary = false;
+    if (_site.f_type == eP_FEATURES.NECRON_TOMB) {
+        _rank = "Cryptek";
+        var _stem = ["Ankh","Khep","Szar","Nek","Thot","Imen","Oph","Zer"];
+        var _ending = ["otek","akh","ekh","ekhet","rekh","oth","yr","amun"];
+        _name = _stem[irandom(7)] + _ending[irandom(7)];
+    } else if (_site.f_type == eP_FEATURES.ORKWARBOSS) {
+        _primary = true;
+        _rank = "Warboss";
+        _name = _site.name;
+    } else if (_site.f_type == eP_FEATURES.ORKSTRONGHOLD) {
+        _rank = "Boss Nob";
+        _name = struct_exists(_site,"strike_name") ? _site.strike_name : global.name_generator.GenerateComposite("ork",false);
+        _zone = 4;
+    } else if (_site.f_type == eP_FEATURES.GENE_STEALER_CULT) {
+        _rank = irandom(1) == 0 ? "Broodlord" : "Magus";
+        var _first = ["Veyr","Syth","Oth","Mal","Kyr","Xel","Thess","Nyr"];
+        var _last = ["ax","is","an","ek","oth","aal","ith","us"];
+        _name = _first[irandom(7)] + _last[irandom(7)];
+        _zone = 2;
+    } else if (_site.f_type == eP_FEATURES.CHAOS_GATE) {
+        _rank = struct_exists(_site,"summons") && _site.summons == "Daemons" ? "Herald" : "Arch-Heretic";
+        var _prefix = ["Vor","Kel","Thar","Zul","Kaer","Mor","Vex","Az"];
+        var _suffix = ["gath","mord","vane","dros","zek","rak","thul","kesh"];
+        _name = _prefix[irandom(7)] + _suffix[irandom(7)];
+    } else return undefined;
+    _site.commander = {rank:_rank, name:_name, primary:_primary, zone:_zone,
+        first_seen:obj_controller.turn, last_strike:-1, escapes:0, kills:0, status:"Active"};
+    return _site.commander;
+}
+
+function strike_command_site(_star,_p,_enemy) {
+    if (_enemy == eFACTION.NECRONS) {
+        var _sites = _star.p_feature[_p];
+        for (var i = 0; i < array_length(_sites); i++) {
+            var _tomb = _sites[i];
+            if (is_struct(_tomb) && _tomb.f_type == eP_FEATURES.NECRON_TOMB && _tomb.awake && !_tomb.sealed) return _tomb;
+        }
+        return undefined;
+    }
+    if (_enemy == eFACTION.ORK) {
+        var _hold = strike_feature(_star,_p,eP_FEATURES.ORKSTRONGHOLD);
+        if (is_struct(_hold)) return _hold;
+        return strike_feature(_star,_p,eP_FEATURES.ORKWARBOSS);
+    }
+    if (_enemy == eFACTION.TYRANIDS) return strike_feature(_star,_p,eP_FEATURES.GENE_STEALER_CULT);
+    if (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS) return strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
+    return undefined;
+}
+
+function strike_commander_label(_c) {
+    return _c.rank + " " + _c.name;
+}
+
+function strike_command_contact(_star,_p,_enemy) {
+    var _site = strike_command_site(_star,_p,_enemy);
+    if (!is_struct(_site)) return "";
+    // Concealed cults remain secret until exposed by investigation or defeat.
+    if (struct_exists(_site,"player_hidden") && _site.player_hidden) return "";
+    if (struct_exists(_site,"hiding") && _site.hiding) return "";
+    var _c = strike_commander(_site);
+    return strike_commander_label(_c) + (_c.escapes > 0 ? " / Escapes: " + string(_c.escapes) : "");
+}
+
+function strike_command_history(_c) {
+    return strike_commander_label(_c) + " | First seen T" + string(_c.first_seen)
+        + " | Escapes " + string(_c.escapes) + " | Marines lost " + string(_c.kills);
+}
+
 function strike_pending(_star,_p,_kind) {
-    var _feat = strike_feature(_star,_p,_kind);
+    var _feat = _kind == eP_FEATURES.NECRON_TOMB ? strike_command_site(_star,_p,eFACTION.NECRONS) : strike_feature(_star,_p,_kind);
     return is_struct(_feat) && struct_exists(_feat,"strike_due") && _feat.strike_due >= 0;
 }
 
@@ -1050,16 +1124,19 @@ function strike_host_army(_strength) {
 
 function strike_mark(_star, _p, _enemy, _fleet = noone) {
     if (_enemy == eFACTION.CHAOS) strike_disrupt(_star,_p);
-    var _feat = undefined;
-    if (_enemy == eFACTION.ORK && _star.p_orks[_p] <= 0) {
-        _feat = strike_feature(_star, _p, eP_FEATURES.ORKSTRONGHOLD);
-        if (!is_struct(_feat)) _feat = strike_feature(_star, _p, eP_FEATURES.ORKWARBOSS);
-    } else if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[_p] <= 0) {
-        _feat = strike_feature(_star, _p, eP_FEATURES.GENE_STEALER_CULT);
-    } else if (strike_support(_star, _p, _enemy) && _star.p_traitors[_p] + _star.p_chaos[_p] + _star.p_demons[_p] <= 0) {
-        _feat = strike_feature(_star, _p, eP_FEATURES.CHAOS_GATE);
-    }
+    var _feat = strike_command_site(_star,_p,_enemy);
     if (!is_struct(_feat)) return false;
+    if (_enemy == eFACTION.NECRONS && _star.p_necrons[_p] >= 3) return false;
+    if (_enemy == eFACTION.ORK && _star.p_orks[_p] > 0) return false;
+    if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[_p] > 0) return false;
+    if (_feat.f_type == eP_FEATURES.CHAOS_GATE && _star.p_traitors[_p]+_star.p_chaos[_p]+_star.p_demons[_p] > 0) return false;
+    if (struct_exists(_feat,"strike_due") && _feat.strike_due >= 0) return true;
+    // The last surface defenders retreat underground until the strike is resolved.
+    if (_enemy == eFACTION.NECRONS) {
+        _feat.tomb_reserve = _star.p_necrons[_p];
+        _star.p_necrons[_p] = 0;
+    }
+    strike_commander(_feat);
     _feat.strike_due = obj_controller.turn;
     _feat.strike_limit = obj_controller.turn + 3;
     _feat.strike_party = [];
@@ -1075,10 +1152,6 @@ function strike_mark(_star, _p, _enemy, _fleet = noone) {
     _feat.player_hidden = 0;
     if (_enemy == eFACTION.TYRANIDS) _feat.hiding = false;
     if (_feat.strike_command != "") _feat.strike_limit = obj_controller.turn;
-    if (_enemy == eFACTION.ORK && !struct_exists(_feat, "strike_name")) {
-        var _boss = strike_feature(_star, _p, eP_FEATURES.ORKWARBOSS);
-        _feat.strike_name = is_struct(_boss) ? _boss.name : global.name_generator.GenerateComposite("ork", false);
-    }
     return true;
 }
 
@@ -1133,18 +1206,27 @@ function strike_refresh(_t) {
 }
 
 function strike_create(_star, _p, _feat) {
-    var _kind = _feat.f_type == eP_FEATURES.CHAOS_GATE ? 2 : (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT ? 0 : 1);
+    var _kind = 1;
+    if (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT) _kind = 0;
+    if (_feat.f_type == eP_FEATURES.CHAOS_GATE) _kind = 2;
+    if (_feat.f_type == eP_FEATURES.NECRON_TOMB) _kind = 3;
     var _op = {star:_star,p:_p,feat:_feat,kind:_kind,round:1,active:0,page:0,teams:[],started:false,
         finished:false,won:false,brief:"",intel:false,charges:0,log:"Select up to three squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
         links:[[1,2],[0,3],[0,4],[1,4,5],[2,3,5],[3,4]], guards:[0,3,2,5,3,5]};
-    if (_kind == 0) {
+    _op.commander = strike_commander(_feat);
+    if (_kind == 3) {
+        _op.title = "Seal the Tomb";
+        _op.brief = "Disable either relay to stop reanimation. Clear the core and seal both locks. A Techmarine can seal both in one action.";
+        _op.zones = ["Breach","Gallery","Vault","West relay","East relay","Core"];
+        _op.guards[5] = 5 + _feat.tomb_reserve;
+    } else if (_kind == 0) {
         _op.title = "Sever the Bloodline";
-        _op.brief = "The Broodlord escaped the slaughter. Search a cleared tunnel for its trail, then kill it in the nest before it escapes.";
+        _op.brief = "Search a cleared tunnel for the cult leader’s trail, then eliminate the target in the nest.";
         _op.zones = ["Landing","Conduit","Sump","Tunnels","Hatchery","Nest"];
         _op.guards[5] = 10;
     } else if (_kind == 1) {
         _op.title = "Decapitation Strike";
-        _op.brief = "Warboss " + _feat.strike_name + " lives. Kill him in the keep. Sabotage the fuel dump to silence his guns and weaken the keep.";
+        _op.brief = "Kill the commander in the keep. Sabotage the fuel dump to silence his guns and weaken the keep.";
         _op.zones = ["Approach","Barricade","Scrap yard","Gun pit","Fuel dump","Keep"];
         _op.guards[5] = 12 + (_feat.f_type == eP_FEATURES.ORKSTRONGHOLD ? 2 * _feat.tier : 0);
     } else {
@@ -1152,6 +1234,11 @@ function strike_create(_star, _p, _feat) {
         _op.brief = "The fallen host left a Chaos Gate open. Clear the shrine and place three charges. Techmarines and Librarians contribute two per action.";
         _op.zones = ["Landing","Cloister","Crypt","Altar","Ossuary","Shrine"];
     }
+    var _c = _op.commander;
+    var _bonus = min(3,_c.escapes);
+    _op.guards[_c.zone] += _bonus;
+    _op.intel_line = strike_command_history(_c);
+    if (_bonus > 0) _op.intel_line += " | Fortified " + _op.zones[_c.zone] + " +" + string(_bonus);
     _op.pool = strike_roster(_op);
     // Cautious Captains request instructions if fewer than ten Marines can enter.
     if (_op.auto_run && _feat.strike_policy == 1) {
@@ -1181,7 +1268,7 @@ function strike_action(_op,_t,_act,_to) {
     var _at = _t.cell;
     var _near = array_contains(_op.links[_at],_to);
     if (_act == "Move") {
-        if (!_near || _op.guards[_at] > 0 || (_op.kind == 0 && _to == 5 && !_op.intel)) return false;
+        if (!_near || _op.guards[_at] > 0 || ((_op.kind == 0 || _op.kind == 3) && _to == 5 && !_op.intel)) return false;
         _t.cell = _to;
         _op.log = _t.title + " advanced to " + _op.zones[_to];
         if (_op.kind == 0 && !_op.intel && !_t.scouts && !_t.psy && random(1) < 0.5) strike_hit(_op,_t,1);
@@ -1192,16 +1279,23 @@ function strike_action(_op,_t,_act,_to) {
         var _damage = max(1,round(_skill * random_range(0.4,0.8)));
         _op.guards[_to] = max(0,_op.guards[_to]-_damage);
         _op.log = _t.title + " struck " + _op.zones[_to] + " for " + string(_damage);
-        if (_to == 5 && _op.kind != 2 && !_op.guards[5]) _op.won = true;
+        if (_to == 5 && _op.kind < 2 && !_op.guards[5]) _op.won = true;
     } else if (_act == "Use") {
         if (_op.guards[_at] > 0) return false;
         if (_op.kind == 0 && !_op.intel && _at > 0) {
             _op.intel = true;
-            _op.log = "Broodlord located. The nest is accessible.";
+            _op.log = "Cult leader located. The nest is accessible.";
         } else if (_op.kind == 1 && _at == 4 && !_op.intel) {
             _op.intel = true;
             _op.guards[5] = max(1,_op.guards[5]-6);
             _op.log = "Fuel dump destroyed. The guns fall silent.";
+        } else if (_op.kind == 3 && !_op.intel && (_at == 3 || _at == 4)) {
+            _op.intel = true;
+            _op.log = "Reanimation offline. The core is open.";
+        } else if (_op.kind == 3 && _at == 5 && _op.intel) {
+            _op.charges = min(2,_op.charges + (_t.tech ? 2 : 1));
+            _op.won = _op.charges == 2;
+            _op.log = "Core locks sealed " + string(_op.charges) + "/2";
         } else if (_op.kind == 2 && _at == 5) {
             _op.charges = min(3,_op.charges + ((_t.tech || _t.psy) ? 2 : 1));
             _op.log = "Charges armed " + string(_op.charges) + "/3";
@@ -1220,11 +1314,12 @@ function strike_action(_op,_t,_act,_to) {
 function strike_round(_op) {
     if (_op.finished) return;
     var _alive = 0;
+    if (_op.kind == 3 && !_op.intel) _op.guards[5]++;
     if (_op.kind == 2) _op.guards[5] += 2;
     for (var i = 0; i < array_length(_op.teams); i++) {
         var _t = _op.teams[i];
         if (!_t.alive) continue;
-        if (_t.guard) _op.guards[_t.cell] = max(_t.cell == 5 && _op.kind != 2 ? 1 : 0,_op.guards[_t.cell]-2);
+        if (_t.guard) _op.guards[_t.cell] = max(_t.cell == 5 && _op.kind < 2 ? 1 : 0,_op.guards[_t.cell]-2);
         if (!_t.guard && (_op.guards[_t.cell] > 0 || (_op.kind == 1 && !_op.intel && _t.cell > 0))) {
             strike_hit(_op,_t,1);
         }
@@ -1263,6 +1358,7 @@ function strike_settle(_op) {
     var _p = _op.p;
     var _feat = _op.feat;
     if (_feat.strike_due < 0) return;
+    var _c = _op.commander;
     _feat.strike_due = -1;
     _feat.strike_party = [];
     var _dead = [];
@@ -1276,7 +1372,7 @@ function strike_settle(_op) {
         if (_op.won && _t.fought && is_struct(_t.squad) && !array_contains(_honoured,_t.squad)) {
             array_push(_honoured,_t.squad);
             if (!struct_exists(_t.squad,"strike_honours")) _t.squad.strike_honours = [];
-            array_push(_t.squad.strike_honours,_op.title + " at " + _s.name + " " + scr_roman(_p));
+            array_push(_t.squad.strike_honours,_op.title + " / " + strike_commander_label(_c) + " at " + _s.name + " " + scr_roman(_p));
         }
         var _save = _op.won && _t.medic;
         for (var j = 0; j < array_length(_t.members); j++) {
@@ -1307,21 +1403,32 @@ function strike_settle(_op) {
             _u.kill(true,true);
         }
     }
+    _c.last_strike = obj_controller.turn;
+    _c.kills += array_length(_dead);
     if (_op.won) {
-        if (_op.kind == 0) {
+        _c.status = _c.rank == "Herald" ? "Banished" : "Slain";
+        if (_op.kind == 3) {
+            _c.status = "Entombed";
+            seal_tomb_world(_s.p_feature[_p]);
+        } else if (_op.kind == 0) {
             delete_features(_s.p_feature[_p],eP_FEATURES.GENE_STEALER_CULT);
             _s.p_influence[_p][eFACTION.TYRANIDS] = 0;
             _s.p_influence[_p][eFACTION.GENESTEALER] = 0;
         } else if (_op.kind == 1) {
             var _boss = strike_feature(_s,_p,eP_FEATURES.ORKWARBOSS);
-            if (is_struct(_boss)) {
+            // A stronghold commander is never the faction leader, even if
+            // the Warboss moves here between the battle and the strike.
+            if (_c.primary && is_struct(_boss) && _boss == _feat && _boss.name == _c.name) {
                 with (_boss) kill_warboss();
                 obj_controller.faction_defeated[eFACTION.ORK] = 1;
             }
             delete_features(_s.p_feature[_p],eP_FEATURES.ORKSTRONGHOLD);
         } else delete_features(_s.p_feature[_p],eP_FEATURES.CHAOS_GATE);
-        if (_feat.strike_purge && _op.kind != 1) detachment_cleanse(_s,_op.kind == 2 ? eFACTION.CHAOS : eFACTION.TYRANIDS);
+        if (_feat.strike_purge && (_op.kind == 0 || _op.kind == 2)) detachment_cleanse(_s,_op.kind == 2 ? eFACTION.CHAOS : eFACTION.TYRANIDS);
     } else {
+        _c.status = "Escaped";
+        _c.escapes++;
+        if (_op.kind == 3) _s.p_necrons[_p] = max(3,_s.p_necrons[_p]);
         if (_op.kind == 0) _s.p_tyranids[_p] = max(1,_s.p_tyranids[_p]);
         if (_op.kind == 1) _s.p_orks[_p] = max(1,_s.p_orks[_p]);
         if (_op.kind == 2) {
@@ -1329,9 +1436,9 @@ function strike_settle(_op) {
             else _s.p_traitors[_p] = max(1,_s.p_traitors[_p]);
         }
     }
-    var _target = _op.kind == 1 ? " / Warboss " + _feat.strike_name : "";
+    var _target = " / " + strike_command_history(_c) + " | " + _c.status;
     var _report = "Strike | " + _s.name + " " + scr_roman(_p) + " | " + _op.title + _target
-        + (_op.won ? " | Objective destroyed" : " | Enemy regrouped") + " | " + _feat.strike_command + _names
+        + (_op.won ? (_op.kind == 3 ? " | Tomb sealed" : " | Objective destroyed") : " | Enemy regrouped") + " | " + _feat.strike_command + _names
         + " | Killed " + string(array_length(_dead)) + " | Wounded " + string(_wounds);
     battle_report_add(_report,obj_controller.turn,obj_ini.sector_handler.date());
     _op.log = _report;
@@ -1345,7 +1452,7 @@ function strike_collect() {
             for (var j = 0; j < array_length(p_feature[p]); j++) {
                 var _feat = p_feature[p][j];
                 if (!struct_exists(_feat,"strike_due") || _feat.strike_due < 0 || _feat.strike_due > obj_controller.turn) continue;
-                if (p_type[p] == "Dead" || (_feat.f_type == eP_FEATURES.CHAOS_GATE && p_chaos[p]+p_traitors[p]+p_demons[p] > 0)
+                if (p_type[p] == "Dead" || (_feat.f_type == eP_FEATURES.NECRON_TOMB && (_feat.sealed || !_feat.awake)) || (_feat.f_type == eP_FEATURES.CHAOS_GATE && p_chaos[p]+p_traitors[p]+p_demons[p] > 0)
                     || (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT && p_tyranids[p] > 0)
                     || (array_contains([eP_FEATURES.ORKSTRONGHOLD,eP_FEATURES.ORKWARBOSS],_feat.f_type) && p_orks[p] > 0)) {
                     _feat.strike_due = -1;
@@ -1397,7 +1504,8 @@ function strike_draw(_op) {
     field_box(48,36,1504,832,$574837,true);
     field_text(88,70,"STRIKE OPERATIONS     /     " + _op.star.name + " " + scr_roman(_op.p),1200,_green);
     field_text(88,109,_op.title,1400,_gold,1.8);
-    field_text(88,170,_op.brief,1410,c_white,1.1);
+    field_text(88,146,_op.intel_line,1410,_green);
+    field_text(88,177,_op.brief,1410,c_white,1.1);
     field_text(88,736,_op.log,1410,_gold,1.1);
     if (_op.finished) {
         field_text(88,337,_op.won ? "OBJECTIVE DESTROYED" : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
@@ -1473,13 +1581,13 @@ function strike_draw(_op) {
         var _label = _op.zones[i] + _tag;
         if (strike_button(_x[i],_y[i],210,_label,_here)) {
             var _act = _here || (_foes && i != 5) ? "Fire" : "Move";
-            if (!strike_action(_op,_unit,_act,i)) _op.log = "Check AP and route. Clear your zone before moving. Search before entering the nest.";
+            if (!strike_action(_op,_unit,_act,i)) _op.log = _op.kind == 3 ? "Clear a relay and disable it before entering the core. Check AP and route." : "Check AP and route. Clear your zone before moving. Search before entering the nest.";
         }
         field_box(_x[i],_y[i]+42,210,38,$201f19);
         field_text(_x[i]+12,_y[i]+48,_foes ? "Hostiles  "+string(_foes) : "Clear",186,_foes ? _red : _green);
     }
     field_text(88,686,"Click your own zone to assault. Guard blocks one round of enemy fire. Switch squads using the roster.",1400,c_white);
-    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3"];
+    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3", _op.intel ? "Seal locks  " + string(_op.charges) + "/2" : "Disable relay"];
     if (strike_button(88,795,310,_use[_op.kind],true) && !strike_action(_op,_unit,"Use",_unit.cell)) _op.log = "Clear the required zone and spend one AP there.";
     if (strike_button(418,795,195,"Guard")) strike_action(_op,_unit,"Guard",_unit.cell);
     if (strike_button(967,795,245,"End round")) strike_round(_op);
