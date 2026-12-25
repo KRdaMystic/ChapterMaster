@@ -159,6 +159,21 @@ function FeatureSelected(_feature, _system, _planet) constructor {
             case eP_FEATURES.MONASTERY:
                 fortress_panel(self, xx, yy, area_width);
                 break;
+            case eP_FEATURES.SYNAPSE_NEST:
+                title = feature.planet_display;
+                generic = true;
+                body = "Defeat the swarm and sever the synapse nodes to hunt its Hive Tyrant.";
+                break;
+            case eP_FEATURES.RELIC_VAULT:
+                title = feature.planet_display;
+                generic = true;
+                body = "Defeat the remaining Chaos forces to recover " + feature.relic_name + ".";
+                break;
+            case eP_FEATURES.TAU_COMMAND_POST:
+                title = feature.planet_display;
+                generic = true;
+                body = "Defeat the defenders and extract the command cipher to dismantle the local Tau network.";
+                break;
             case eP_FEATURES.CHAOS_SHRINE:
                 title = feature.planet_display;
                 generic = true;

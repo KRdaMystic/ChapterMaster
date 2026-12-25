@@ -29,6 +29,9 @@ enum eP_FEATURES {
     ORKSTRONGHOLD,
     CHAOS_GATE,
     CHAOS_SHRINE,
+    TAU_COMMAND_POST,
+    SYNAPSE_NEST,
+    RELIC_VAULT,
 }
 
 // Function creates a new struct planet feature of a  specified type
@@ -42,6 +45,18 @@ function PlanetFeature(_feature_type, _other_data = {}) constructor {
     };
 
     switch (f_type) {
+        case eP_FEATURES.SYNAPSE_NEST:
+            player_hidden = 0;
+            planet_display = "Synapse Nest";
+            break;
+        case eP_FEATURES.RELIC_VAULT:
+            player_hidden = 0;
+            planet_display = "Desecrated Reliquary";
+            break;
+        case eP_FEATURES.TAU_COMMAND_POST:
+            player_hidden = 0;
+            planet_display = "Tau Command Post";
+            break;
         case eP_FEATURES.CHAOS_SHRINE:
             player_hidden = 1;
             planet_display = "Hidden Shrine";
@@ -956,7 +971,19 @@ function strike_commander(_site) {
     var _name = "";
     var _zone = 5;
     var _primary = false;
-    if (_site.f_type == eP_FEATURES.NECRON_TOMB) {
+    if (_site.f_type == eP_FEATURES.SYNAPSE_NEST) {
+        _rank = "Hive Tyrant";
+        var _brood = ["Rift","Bone","Void","Night","Star","Ash","Blood","Storm"];
+        var _epithet = ["reaver","render","maw","stalker","eater","claw","fang","scourge"];
+        _name = _brood[irandom(7)] + _epithet[irandom(7)];
+    } else if (_site.f_type == eP_FEATURES.RELIC_VAULT) {
+        _rank = "Desecrator";
+        var _names = ["Varkos","Mordrek","Zathul","Kalvek","Torvath","Sevran","Azrak","Urvos"];
+        _name = _names[irandom(7)];
+    } else if (_site.f_type == eP_FEATURES.TAU_COMMAND_POST) {
+        _rank = "Shas'el";
+        _name = global.name_generator.GenerateComposite("tau",true);
+    } else if (_site.f_type == eP_FEATURES.NECRON_TOMB) {
         _rank = "Cryptek";
         var _stem = ["Ankh","Khep","Szar","Nek","Thot","Imen","Oph","Zer"];
         var _ending = ["otek","akh","ekh","ekhet","rekh","oth","yr","amun"];
@@ -987,6 +1014,7 @@ function strike_commander(_site) {
 }
 
 function strike_command_site(_star,_p,_enemy) {
+    if (_enemy == eFACTION.TAU) return strike_feature(_star,_p,eP_FEATURES.TAU_COMMAND_POST);
     if (_enemy == eFACTION.NECRONS) {
         var _sites = _star.p_feature[_p];
         for (var i = 0; i < array_length(_sites); i++) {
@@ -1000,8 +1028,16 @@ function strike_command_site(_star,_p,_enemy) {
         if (is_struct(_hold)) return _hold;
         return strike_feature(_star,_p,eP_FEATURES.ORKWARBOSS);
     }
-    if (_enemy == eFACTION.TYRANIDS) return strike_feature(_star,_p,eP_FEATURES.GENE_STEALER_CULT);
-    if (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS) return strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
+    if (_enemy == eFACTION.TYRANIDS) {
+        var _cult = strike_feature(_star,_p,eP_FEATURES.GENE_STEALER_CULT);
+        if (is_struct(_cult)) return _cult;
+        return strike_feature(_star,_p,eP_FEATURES.SYNAPSE_NEST);
+    }
+    if (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS) {
+        var _gate = strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
+        if (is_struct(_gate)) return _gate;
+        return strike_feature(_star,_p,eP_FEATURES.RELIC_VAULT);
+    }
     return undefined;
 }
 
@@ -1066,6 +1102,7 @@ function strike_wave(_star,_p,_gate,_turn) {
 }
 
 function strike_gate_tick(_star,_p,_turn) {
+    if (is_struct(strike_feature(_star,_p,eP_FEATURES.RELIC_VAULT))) return;
     var _gate = strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
     var _site = strike_feature(_star,_p,eP_FEATURES.CHAOS_SHRINE);
     var _invalid = array_contains(["Dead","Space Hulk","Daemon"],_star.p_type[_p]);
@@ -1125,11 +1162,41 @@ function strike_host_army(_strength) {
 function strike_mark(_star, _p, _enemy, _fleet = noone) {
     if (_enemy == eFACTION.CHAOS) strike_disrupt(_star,_p);
     var _feat = strike_command_site(_star,_p,_enemy);
+    if (_enemy == eFACTION.TYRANIDS && !is_struct(_feat)) {
+        if (_star.p_tyranids[_p] > 0 || _star.p_type[_p] == "Dead") return false;
+        if (_star.p_owner[_p] != eFACTION.TYRANIDS && _star.p_influence[_p][eFACTION.TYRANIDS] < 25
+            && !planet_feature_bool(_star.p_feature[_p],eP_FEATURES.CAPILLARY_TOWERS)
+            && !planet_feature_bool(_star.p_feature[_p],eP_FEATURES.RECLAMATION_POOLS)) return false;
+        _feat = _star.get_planet_data(_p).add_feature(eP_FEATURES.SYNAPSE_NEST);
+    }
+    if (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS) {
+        if (_star.p_traitors[_p]+_star.p_chaos[_p]+_star.p_demons[_p] > 0) return false;
+        if (!is_struct(_feat)) {
+            if (_star.p_type[_p] == "Dead") return false;
+            var _cache = strike_feature(_star,_p,eP_FEATURES.ARTIFACT);
+            if (!is_struct(_cache) && _star.p_owner[_p] != eFACTION.CHAOS && _star.p_owner[_p] != eFACTION.HERETICS) return false;
+            // Convert an existing find in place so ordinary salvage cannot also award it.
+            if (is_struct(_cache)) {
+                _feat = _cache;
+                _feat.f_type = eP_FEATURES.RELIC_VAULT;
+                _feat.planet_display = "Desecrated Reliquary";
+            } else _feat = _star.get_planet_data(_p).add_feature(eP_FEATURES.RELIC_VAULT);
+            var _titles = ["Oath","Vigil","Wrath","Mercy","Light","Aegis","Judgement","Honour"];
+            _feat.relic_name = _titles[irandom(7)] + " of " + _star.name + " " + scr_roman(_p);
+        }
+    }
+    if (_enemy == eFACTION.TAU) {
+        if (_star.p_tau[_p] > 0 || _star.p_type[_p] == "Dead") return false;
+        // A surviving command post remains a target after planetary ownership changes.
+        if (!is_struct(_feat)) {
+            if (_star.p_owner[_p] != eFACTION.TAU) return false;
+            _feat = _star.get_planet_data(_p).add_feature(eP_FEATURES.TAU_COMMAND_POST);
+        }
+    }
     if (!is_struct(_feat)) return false;
     if (_enemy == eFACTION.NECRONS && _star.p_necrons[_p] >= 3) return false;
     if (_enemy == eFACTION.ORK && _star.p_orks[_p] > 0) return false;
     if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[_p] > 0) return false;
-    if (_feat.f_type == eP_FEATURES.CHAOS_GATE && _star.p_traitors[_p]+_star.p_chaos[_p]+_star.p_demons[_p] > 0) return false;
     if (struct_exists(_feat,"strike_due") && _feat.strike_due >= 0) return true;
     // The last surface defenders retreat underground until the strike is resolved.
     if (_enemy == eFACTION.NECRONS) {
@@ -1141,11 +1208,13 @@ function strike_mark(_star, _p, _enemy, _fleet = noone) {
     _feat.strike_limit = obj_controller.turn + 3;
     _feat.strike_party = [];
     _feat.strike_command = "";
+    _feat.strike_captain = "";
     _feat.strike_policy = 0;
     _feat.strike_purge = false;
     if (instance_exists(_fleet)) {
         _feat.strike_party = _fleet.op_party;
         _feat.strike_command = _fleet.command_title;
+        _feat.strike_captain = _fleet.command_uid;
         _feat.strike_policy = _fleet.strike_policy;
         _feat.strike_purge = _fleet.op_order == "Purge enemies";
     }
@@ -1210,11 +1279,36 @@ function strike_create(_star, _p, _feat) {
     if (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT) _kind = 0;
     if (_feat.f_type == eP_FEATURES.CHAOS_GATE) _kind = 2;
     if (_feat.f_type == eP_FEATURES.NECRON_TOMB) _kind = 3;
+    if (_feat.f_type == eP_FEATURES.TAU_COMMAND_POST) _kind = 4;
+    if (_feat.f_type == eP_FEATURES.SYNAPSE_NEST) _kind = 5;
+    if (_feat.f_type == eP_FEATURES.RELIC_VAULT) _kind = 6;
     var _op = {star:_star,p:_p,feat:_feat,kind:_kind,round:1,active:0,page:0,teams:[],started:false,
         finished:false,won:false,brief:"",intel:false,charges:0,log:"Select up to three squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
         links:[[1,2],[0,3],[0,4],[1,4,5],[2,3,5],[3,4]], guards:[0,3,2,5,3,5]};
     _op.commander = strike_commander(_feat);
-    if (_kind == 3) {
+    _op.extraction = _kind == 4 || _kind == 6;
+    if (_kind == 5) {
+        _op.title = "Tyranid Synapse Hunt";
+        _op.brief = "Sever either node to expose the Hive Tyrant. Sever both to scatter its guard. Kill the Tyrant in the Spire.";
+        _op.zones = ["Landing","Tendrils","Gullet","West node","East node","Spire"];
+        _op.severed = [false,false,false,false,false,false];
+        _op.guards = [0,3,2,3,4,12];
+    } else if (_kind == 6) {
+        _op.title = "Chapter Relic Recovery";
+        _op.brief = "Recover " + _feat.relic_name + " from the Vault and return to Landing. Consecrate either shrine first to prevent corruption.";
+        _op.zones = ["Landing","Cloister","Crypt","West shrine","East shrine","Vault"];
+        _op.guards = [0,3,2,3,3,5];
+        _op.carrier = undefined;
+        _op.cargo_cell = 5;
+        _op.blessed = false;
+    } else if (_kind == 4) {
+        _op.title = "Steal the Cipher";
+        _op.brief = "Clear the Uplink and seize the cipher. Escort its carrier back to Landing through the drone counterattack.";
+        _op.zones = ["Landing","Causeway","Trench","Battery","Hangar","Uplink"];
+        _op.carrier = undefined;
+        _op.cargo_cell = 5;
+        _op.guards = [0,3,2,3,4,6];
+    } else if (_kind == 3) {
         _op.title = "Seal the Tomb";
         _op.brief = "Disable either relay to stop reanimation. Clear the core and seal both locks. A Techmarine can seal both in one action.";
         _op.zones = ["Breach","Gallery","Vault","West relay","East relay","Core"];
@@ -1268,8 +1362,9 @@ function strike_action(_op,_t,_act,_to) {
     var _at = _t.cell;
     var _near = array_contains(_op.links[_at],_to);
     if (_act == "Move") {
-        if (!_near || _op.guards[_at] > 0 || ((_op.kind == 0 || _op.kind == 3) && _to == 5 && !_op.intel)) return false;
+        if (!_near || _op.guards[_at] > 0 || ((_op.kind == 0 || _op.kind == 3 || _op.kind == 5) && _to == 5 && !_op.intel)) return false;
         _t.cell = _to;
+        if (_op.extraction && _op.carrier == _t && _to == 0) _op.won = true;
         _op.log = _t.title + " advanced to " + _op.zones[_to];
         if (_op.kind == 0 && !_op.intel && !_t.scouts && !_t.psy && random(1) < 0.5) strike_hit(_op,_t,1);
     } else if (_act == "Fire") {
@@ -1279,10 +1374,31 @@ function strike_action(_op,_t,_act,_to) {
         var _damage = max(1,round(_skill * random_range(0.4,0.8)));
         _op.guards[_to] = max(0,_op.guards[_to]-_damage);
         _op.log = _t.title + " struck " + _op.zones[_to] + " for " + string(_damage);
-        if (_to == 5 && _op.kind < 2 && !_op.guards[5]) _op.won = true;
+        if (_to == 5 && (_op.kind < 2 || _op.kind == 5) && !_op.guards[5]) _op.won = true;
     } else if (_act == "Use") {
         if (_op.guards[_at] > 0) return false;
-        if (_op.kind == 0 && !_op.intel && _at > 0) {
+        if (_op.kind == 5 && (_at == 3 || _at == 4) && !_op.severed[_at]) {
+            _op.severed[_at] = true;
+            _op.intel = true;
+            _op.guards[5] = max(1,_op.guards[5]-4);
+            _op.log = "Synapse severed. Spire guard reduced by four.";
+        } else if (_op.kind == 6 && !_op.blessed && !_op.intel && (_at == 3 || _at == 4)) {
+            _op.blessed = true;
+            _op.log = "Shrine reconsecrated. The bearer is protected.";
+        } else if (_op.extraction && !is_struct(_op.carrier) && _at == _op.cargo_cell) {
+            _op.carrier = _t;
+            if (!_op.intel) {
+                _op.intel = true;
+                if (_op.kind == 4) {
+                    _op.guards[1] += 3;
+                    _op.guards[2] += 3;
+                } else {
+                    _op.guards[1] += 2;
+                    _op.guards[2] += 2;
+                }
+            }
+            _op.log = _t.title + (_op.kind == 6 ? " has the relic." : " has the cipher.") + " Return to Landing.";
+        } else if (_op.kind == 0 && !_op.intel && _at > 0) {
             _op.intel = true;
             _op.log = "Cult leader located. The nest is accessible.";
         } else if (_op.kind == 1 && _at == 4 && !_op.intel) {
@@ -1315,17 +1431,32 @@ function strike_round(_op) {
     if (_op.finished) return;
     var _alive = 0;
     if (_op.kind == 3 && !_op.intel) _op.guards[5]++;
+    if (_op.kind == 5 && !_op.intel) _op.guards[5]++;
     if (_op.kind == 2) _op.guards[5] += 2;
     for (var i = 0; i < array_length(_op.teams); i++) {
         var _t = _op.teams[i];
         if (!_t.alive) continue;
-        if (_t.guard) _op.guards[_t.cell] = max(_t.cell == 5 && _op.kind < 2 ? 1 : 0,_op.guards[_t.cell]-2);
-        if (!_t.guard && (_op.guards[_t.cell] > 0 || (_op.kind == 1 && !_op.intel && _t.cell > 0))) {
+        if (_t.guard) _op.guards[_t.cell] = max(_t.cell == 5 && (_op.kind < 2 || _op.kind == 5) ? 1 : 0,_op.guards[_t.cell]-2);
+        // An isolated carrier is tracked by drones even in cleared zones.
+        var _tracked = _op.kind == 4 && _op.carrier == _t;
+        if (_tracked) {
+            for (var j = 0; j < array_length(_op.teams); j++) {
+                var _escort = _op.teams[j];
+                if (_escort != _t && _escort.alive > 0 && _escort.cell == _t.cell) _tracked = false;
+            }
+        }
+        if (!_t.guard && (_tracked || _op.guards[_t.cell] > 0 || (_op.kind == 1 && !_op.intel && _t.cell > 0))) {
             strike_hit(_op,_t,1);
         }
         if (_op.kind == 2 && _t.cell > 0 && !_t.psy && !is_struct(_t.preacher)) {
             if (random(1) < 0.45) strike_hit(_op,_t,0.6);
             _t.exposure_turns++;
+        }
+        if (_op.kind == 6 && !_op.blessed && _op.carrier == _t && !_t.psy && !is_struct(_t.preacher)) _t.exposure_turns++;
+        if (_op.extraction && !_t.alive && _op.carrier == _t) {
+            _op.carrier = undefined;
+            _op.cargo_cell = _t.cell;
+            _op.log = "Carrier lost. Recover the objective at " + _op.zones[_t.cell] + ".";
         }
         _alive += _t.alive;
         _t.guard = false;
@@ -1346,11 +1477,46 @@ function strike_delegate(_op) {
                 var _at = _t.cell;
                 if (_op.guards[_at] > 0) strike_action(_op,_t,"Fire",_at);
                 else if (strike_action(_op,_t,"Use",_at)) continue;
+                else if (_op.kind == 5) {
+                    var _dest = 5;
+                    if (_at == 0) _dest = (i == 1 ? 1 : 2);
+                    else if (_at == 1) _dest = 3;
+                    else if (_at == 2) _dest = 4;
+                    else if (_at == 4 && !_op.severed[3] && array_length(_op.teams) == 1 && _op.round <= 4) _dest = 3;
+                    if (!strike_action(_op,_t,"Move",_dest)) break;
+                }
+                else if (_op.extraction) {
+                    // Delegated squads share the trench route, including retrieval after a loss.
+                    var _route = [0,2,4,5];
+                    var _goal = is_struct(_op.carrier) ? 0 : _op.cargo_cell;
+                    if (_at == _goal) break;
+                    var _next = array_get_index(_route,_at) + sign(_goal - _at);
+                    if (!strike_action(_op,_t,"Move",_route[_next])) break;
+                }
                 else if (!strike_action(_op,_t,"Move", _at == 0 ? 2 : (_at == 2 ? 4 : 5))) break;
             }
         }
         strike_round(_op);
     }
+}
+
+// Resolve the receiving ship at extraction, since the fleet can change during a strike.
+function strike_return_relic(_op) {
+    var _ship = -1;
+    if (_op.feat.strike_captain != "") {
+        var _captain = fetch_unit_uid(_op.feat.strike_captain);
+        if (is_struct(_captain) && _captain.ship_location >= 0) {
+            var _index = _captain.ship_location;
+            var _loc = obj_ini.ship_location[_index];
+            if (obj_ini.ship_hp[_index] > 0 && (_loc == _op.star.name || (_loc == "home" && obj_ini.home_name == _op.star.name))) _ship = _index;
+        }
+    } else _ship = get_valid_player_ship(_op.star.name);
+    var _place = _ship >= 0 ? obj_ini.ship[_ship] : "";
+    var _id = scr_add_artifact("good","chapter_relic",0,_place,_ship);
+    var _item = fetch_artifact(_id);
+    _item.set_custom_name(_op.feat.relic_name);
+    _item.set_custom_description("Recovered by " + global.chapter_name + " from the reliquary on " + _op.star.name + " " + scr_roman(_op.p) + ".");
+    return _op.feat.relic_name + " (" + _item.get_type_name() + ") | " + _item.get_location_string();
 }
 
 function strike_settle(_op) {
@@ -1407,7 +1573,21 @@ function strike_settle(_op) {
     _c.kills += array_length(_dead);
     if (_op.won) {
         _c.status = _c.rank == "Herald" ? "Banished" : "Slain";
-        if (_op.kind == 3) {
+        if (_op.kind == 5) {
+            delete_features(_s.p_feature[_p],eP_FEATURES.SYNAPSE_NEST);
+            _s.p_influence[_p][eFACTION.TYRANIDS] = 0;
+            if (_feat.strike_purge) detachment_cleanse(_s,eFACTION.TYRANIDS);
+        } else if (_op.kind == 6) {
+            _c.status = "Routed";
+            _op.recovered = strike_return_relic(_op);
+            delete_features(_s.p_feature[_p],eP_FEATURES.RELIC_VAULT);
+            if (_feat.strike_purge) detachment_cleanse(_s,eFACTION.CHAOS);
+        } else if (_op.kind == 4) {
+            _c.status = "Routed";
+            delete_features(_s.p_feature[_p],eP_FEATURES.TAU_COMMAND_POST);
+            _s.p_influence[_p][eFACTION.TAU] = 0;
+            if (_feat.strike_purge) detachment_cleanse(_s,eFACTION.TAU);
+        } else if (_op.kind == 3) {
             _c.status = "Entombed";
             seal_tomb_world(_s.p_feature[_p]);
         } else if (_op.kind == 0) {
@@ -1428,6 +1608,9 @@ function strike_settle(_op) {
     } else {
         _c.status = "Escaped";
         _c.escapes++;
+        if (_op.kind == 5) _s.p_tyranids[_p] = max(2,_s.p_tyranids[_p]);
+        if (_op.kind == 6) _s.p_traitors[_p] = max(1,_s.p_traitors[_p]);
+        if (_op.kind == 4) _s.p_tau[_p] = max(1,_s.p_tau[_p]);
         if (_op.kind == 3) _s.p_necrons[_p] = max(3,_s.p_necrons[_p]);
         if (_op.kind == 0) _s.p_tyranids[_p] = max(1,_s.p_tyranids[_p]);
         if (_op.kind == 1) _s.p_orks[_p] = max(1,_s.p_orks[_p]);
@@ -1437,8 +1620,16 @@ function strike_settle(_op) {
         }
     }
     var _target = " / " + strike_command_history(_c) + " | " + _c.status;
+    var _outcome = " | Enemy regrouped";
+    if (_op.won) {
+        _outcome = " | Objective destroyed";
+        if (_op.kind == 3) _outcome = " | Tomb sealed";
+        if (_op.kind == 5) _outcome = " | Hive Tyrant slain, synapse broken";
+        if (_op.kind == 6) _outcome = " | Recovered " + _op.recovered;
+        if (_op.kind == 4) _outcome = " | Cipher extracted, local Tau influence cleared";
+    }
     var _report = "Strike | " + _s.name + " " + scr_roman(_p) + " | " + _op.title + _target
-        + (_op.won ? (_op.kind == 3 ? " | Tomb sealed" : " | Objective destroyed") : " | Enemy regrouped") + " | " + _feat.strike_command + _names
+        + _outcome + " | " + _feat.strike_command + _names
         + " | Killed " + string(array_length(_dead)) + " | Wounded " + string(_wounds);
     battle_report_add(_report,obj_controller.turn,obj_ini.sector_handler.date());
     _op.log = _report;
@@ -1452,8 +1643,9 @@ function strike_collect() {
             for (var j = 0; j < array_length(p_feature[p]); j++) {
                 var _feat = p_feature[p][j];
                 if (!struct_exists(_feat,"strike_due") || _feat.strike_due < 0 || _feat.strike_due > obj_controller.turn) continue;
-                if (p_type[p] == "Dead" || (_feat.f_type == eP_FEATURES.NECRON_TOMB && (_feat.sealed || !_feat.awake)) || (_feat.f_type == eP_FEATURES.CHAOS_GATE && p_chaos[p]+p_traitors[p]+p_demons[p] > 0)
-                    || (_feat.f_type == eP_FEATURES.GENE_STEALER_CULT && p_tyranids[p] > 0)
+                if (p_type[p] == "Dead" || (_feat.f_type == eP_FEATURES.TAU_COMMAND_POST && p_tau[p] > 0)
+                    || (_feat.f_type == eP_FEATURES.NECRON_TOMB && (_feat.sealed || !_feat.awake)) || (array_contains([eP_FEATURES.CHAOS_GATE,eP_FEATURES.RELIC_VAULT],_feat.f_type) && p_chaos[p]+p_traitors[p]+p_demons[p] > 0)
+                    || (array_contains([eP_FEATURES.GENE_STEALER_CULT,eP_FEATURES.SYNAPSE_NEST],_feat.f_type) && p_tyranids[p] > 0)
                     || (array_contains([eP_FEATURES.ORKSTRONGHOLD,eP_FEATURES.ORKWARBOSS],_feat.f_type) && p_orks[p] > 0)) {
                     _feat.strike_due = -1;
                     continue;
@@ -1508,7 +1700,8 @@ function strike_draw(_op) {
     field_text(88,177,_op.brief,1410,c_white,1.1);
     field_text(88,736,_op.log,1410,_gold,1.1);
     if (_op.finished) {
-        field_text(88,337,_op.won ? "OBJECTIVE DESTROYED" : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
+        var _success = ["CULT BROKEN","COMMANDER SLAIN","GATE DESTROYED","TOMB SEALED","CIPHER EXTRACTED","HIVE TYRANT SLAIN","RELIC RECOVERED"];
+        field_text(88,337,_op.won ? _success[_op.kind] : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
         field_text(88,405,"The operation has been entered in Battle Reports.",1400,c_white);
         if (strike_button(88,795,280,"Continue")) {
             strike_current = undefined;
@@ -1581,14 +1774,37 @@ function strike_draw(_op) {
         var _label = _op.zones[i] + _tag;
         if (strike_button(_x[i],_y[i],210,_label,_here)) {
             var _act = _here || (_foes && i != 5) ? "Fire" : "Move";
-            if (!strike_action(_op,_unit,_act,i)) _op.log = _op.kind == 3 ? "Clear a relay and disable it before entering the core. Check AP and route." : "Check AP and route. Clear your zone before moving. Search before entering the nest.";
+            if (!strike_action(_op,_unit,_act,i)) _op.log = _op.kind == 3 ? "Clear a relay and disable it before entering the core. Check AP and route." : "Check AP and route. Clear your zone before moving.";
         }
         field_box(_x[i],_y[i]+42,210,38,$201f19);
         field_text(_x[i]+12,_y[i]+48,_foes ? "Hostiles  "+string(_foes) : "Clear",186,_foes ? _red : _green);
     }
-    field_text(88,686,"Click your own zone to assault. Guard blocks one round of enemy fire. Switch squads using the roster.",1400,c_white);
-    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3", _op.intel ? "Seal locks  " + string(_op.charges) + "/2" : "Disable relay"];
-    if (strike_button(88,795,310,_use[_op.kind],true) && !strike_action(_op,_unit,"Use",_unit.cell)) _op.log = "Clear the required zone and spend one AP there.";
+    var _hint = "Click your own zone to assault. Guard blocks one round of enemy fire. Switch squads using the roster.";
+    var _cipher_action = "Seize cipher";
+    if (_op.kind == 4) {
+        if (is_struct(_op.carrier)) {
+            _hint = "Cipher carrier: " + _op.carrier.title + " at " + _op.zones[_op.carrier.cell] + ". Return to Landing. Guard or keep an escort in the same zone to avoid drone fire.";
+            _cipher_action = "Cipher secured";
+        } else {
+            _hint = "Cipher at " + _op.zones[_op.cargo_cell] + ". Clear the zone and spend one action to collect it.";
+            if (_op.intel) _cipher_action = "Recover cipher";
+        }
+    }
+    var _relic_action = "Retrieve relic";
+    if (_op.kind == 5) {
+        _hint = "West node: " + (_op.severed[3] ? "severed" : "active") + "  |  East node: " + (_op.severed[4] ? "severed" : "active")
+            + (_op.intel ? "  |  Spire exposed" : "  |  Spire gains one guard each round until a node falls.");
+    } else if (_op.kind == 6) {
+        if (!_op.intel && !_op.blessed && (_unit.cell == 3 || _unit.cell == 4)) _relic_action = "Consecrate shrine";
+        _hint = "Relic at " + _op.zones[_op.cargo_cell] + ". Clear the zone and retrieve it.";
+        if (is_struct(_op.carrier)) _hint = "Bearer: " + _op.carrier.title + ". Return to Landing.";
+        _hint += _op.blessed ? " Shrine consecrated." : " A Chaplain or Librarian protects the bearer squad from corruption.";
+    }
+    field_text(88,686,_hint,1400,c_white);
+    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3", _op.intel ? "Seal locks  " + string(_op.charges) + "/2" : "Disable relay",_cipher_action,"Sever node",_relic_action];
+    if (_op.extraction && is_struct(_op.carrier)) {
+        field_text(94,804,"Return to Landing",310,_green);
+    } else if (strike_button(88,795,310,_use[_op.kind],true) && !strike_action(_op,_unit,"Use",_unit.cell)) _op.log = "Clear the required zone and spend one AP there.";
     if (strike_button(418,795,195,"Guard")) strike_action(_op,_unit,"Guard",_unit.cell);
     if (strike_button(967,795,245,"End round")) strike_round(_op);
     if (strike_button(1230,795,258,"Withdraw")) _op.finished = true;

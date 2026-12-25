@@ -133,7 +133,7 @@ function scr_add_artifact(artifact_type = "random", artifact_tags = "", is_ident
 
     // 4. CHAOS / DAEMONIC ROLL
     var chaos_roll = roll_dice_chapter(1, 100, "low");
-    if (chaos_roll > 70 && artifact_type != "random_nodemon") {
+    if (chaos_roll > 70 && artifact_type != "random_nodemon" && artifact_tags != "chapter_relic") {
         t3 = (chaos_roll > 90) ? "daemonic" : "chaos";
     }
 

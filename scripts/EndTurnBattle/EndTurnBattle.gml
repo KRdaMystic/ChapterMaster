@@ -1192,14 +1192,16 @@ function detachment_cleanse(_star, _enemy) {
         if (_foe.owner == _enemy || (_chaos && (_foe.owner == eFACTION.CHAOS || _foe.owner == eFACTION.HERETICS))) return false;
     }
     for (var p = 1; p <= _star.planets; p++) {
-        if (_chaos && strike_support(_star,p,_enemy)) return false;
+        if (_chaos && (strike_support(_star,p,_enemy) || planet_feature_bool(_star.p_feature[p],eP_FEATURES.RELIC_VAULT))) return false;
+        if (_enemy == eFACTION.TYRANIDS && planet_feature_bool(_star.p_feature[p],eP_FEATURES.SYNAPSE_NEST)) return false;
         if (_enemy == eFACTION.TYRANIDS) {
             var _cult = strike_feature(_star,p,eP_FEATURES.GENE_STEALER_CULT);
             if (is_struct(_cult) && struct_exists(_cult,"strike_due") && _cult.strike_due >= 0) return false;
         }
         if (_chaos && (_star.p_chaos[p] > 0 || _star.p_demons[p] > 0 || _star.p_traitors[p] > 0)) return false;
         if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[p] > 0) return false;
-        if (_enemy == eFACTION.TAU && _star.p_tau[p] > 0) return false;
+        if (_enemy == eFACTION.TAU && (_star.p_tau[p] > 0
+            || planet_feature_bool(_star.p_feature[p],eP_FEATURES.TAU_COMMAND_POST))) return false;
     }
     for (var p = 1; p <= _star.planets; p++) {
         _star.p_influence[p][_enemy] = 0;
