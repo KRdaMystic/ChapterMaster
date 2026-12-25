@@ -2717,7 +2717,14 @@ function scr_initialize_custom() {
     //   ** sets up the starting squads**
     LOGGER.info("set up the starting squads");
     obj_ini.squads = {};
+    if (global.chapter_name == "Salamanders") firedrake_templates(squad_types, player_role_data);
     game_start_squads();
+    if (global.chapter_name == "Salamanders" && companies.first.terminators > 0) {
+        var _starting_squads = struct_get_names(obj_ini.squads);
+        for (var i = 0; i < array_length(_starting_squads); i++) {
+            firedrake_command_loadout(obj_ini.squads[$ _starting_squads[i]]);
+        }
+    }
 }
 
 /// @description helper function to streamline code inside of scr_initialize_custom, should only be used as part of game setup and not during normal gameplay

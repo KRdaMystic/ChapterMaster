@@ -1150,6 +1150,43 @@ function SquadArrangementEditor(company) constructor {
     };
 }
 
+// Partial JSON replacements turn "Veteran Sergeant" into "Firedrake Sergeant"
+// before the full rank can match. Repair both fresh and saved templates.
+function firedrake_templates(_types, _roles) {
+    if (!is_struct(_types) || array_length(_roles) <= eROLE.VETERANSERGEANT) return;
+    var _master = _roles[eROLE.VETERANSERGEANT].role;
+    if (_master != "Firedrake Master" || _roles[eROLE.VETERAN].role != "Firedrake") return;
+
+    var _keys = ["veteran_squad", "terminator_squad", "terminator_assault_squad"];
+    for (var i = 0; i < array_length(_keys); i++) {
+        var _template = _types[$ _keys[i]];
+        if (!is_struct(_template)) continue;
+        var _old = _template[$ "Firedrake Sergeant"];
+        if (is_struct(_old)) {
+            if (!struct_exists(_template, _master)) _template[$ _master] = _old;
+            struct_remove(_template, "Firedrake Sergeant");
+        }
+        var _slot = _template[$ _master];
+        if (is_struct(_slot)) _slot.role = _master;
+    }
+}
+
+// Starting equipment only. Never replace player gear on load or reorganisation.
+function firedrake_command_loadout(_squad) {
+    if (_squad.base_company != 1 || _squad.type != "command_squad") return;
+    var _suit = scr_has_adv("Crafters") ? "Tartaros" : "Terminator Armour";
+    var _units = _squad.get_members();
+    for (var i = 0; i < array_length(_units); i++) {
+        var _unit = _units[i];
+        var _kit = {armour: _suit};
+        if (_unit.has_role(eROLE.VETERAN)) {
+            _kit.wep1 = "Thunder Hammer";
+            _kit.wep2 = "Storm Shield";
+        }
+        _unit.alter_equipment(_kit, false, false);
+    }
+}
+
 function game_start_squads() {
     obj_ini.squads = {};
     if (struct_exists(chapter_squad_arrangement, "companies")) {

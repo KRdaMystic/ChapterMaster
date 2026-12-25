@@ -272,12 +272,9 @@ function UnitGroup(units = []) constructor {
 
     var _roles = active_roles();
 
-    static sgt_types = role_groups(SPECIALISTS_SQUAD_LEADERS);
-
     static create_squad = function(squad_type, squad_loadout = true, squad_uid = "", game_start = false) {
-        // LOGGER.info($"sgts : ${sgt_types}");
-
-        var roles = active_roles();
+        // Resolve ranks per campaign, even if UnitGroup was first used in chapter creation.
+        var sgt_types = [obj_ini.player_role_data[eROLE.SERGEANT].role, obj_ini.player_role_data[eROLE.VETERANSERGEANT].role];
 
         var squad;
         if (squad_uid != "") {

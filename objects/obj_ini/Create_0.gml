@@ -319,6 +319,7 @@ deserialize = function(save_data) {
             }
         }
         player_role_data = _defaults;
+        if (struct_exists(save_data, "squad_types")) firedrake_templates(squad_types, player_role_data);
     }
 
     var _marine_structs = save_data[$ "marine_structs"];
