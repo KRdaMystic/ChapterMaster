@@ -264,6 +264,7 @@ function scr_toggle_lib() {
             menu_adept = is_undefined(get_department_head(eCHAPTER_DEPARTMENTS.LIB));
             if (menu != eMENU.LIBRARIUM) {
                 menu = eMENU.LIBRARIUM;
+                psychic_watch_view = undefined;
                 temp[36] = scr_role_count(_roles[eROLE.LIBRARIAN], "");
                 temp[37] = scr_role_count(_roles[eROLE.CODICIERY], "");
                 temp[38] = scr_role_count(_roles[eROLE.LEXICANUM], "");

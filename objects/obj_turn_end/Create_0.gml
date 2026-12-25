@@ -80,5 +80,6 @@ with (obj_p_fleet) {
     }
 }
 fortress_turn();
+cult_watch_turn();
 chapel_turn();
 squad_cohesion_turn();

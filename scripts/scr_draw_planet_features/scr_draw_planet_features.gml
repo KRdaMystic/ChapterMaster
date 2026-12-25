@@ -163,6 +163,9 @@ function FeatureSelected(_feature, _system, _planet) constructor {
                 title = feature.planet_display;
                 generic = true;
                 body = feature.chanting ? "Heretics are calling " + feature.summons + ". Turns until the breach " + string(max(0,feature.ritual_at - obj_controller.turn)) + ". Destroy the mortal force to interrupt the ritual." : "A concealed altar. Eliminate the heretics before they can begin their ritual.";
+                cult_watch_site(feature);
+                body += " Disruption " + string(feature.disruption) + "/5.";
+                if (feature.delayed) body += " A Librarian has delayed this ritual.";
                 break;
             case eP_FEATURES.CHAOS_GATE:
                 title = "Chaos Gate";

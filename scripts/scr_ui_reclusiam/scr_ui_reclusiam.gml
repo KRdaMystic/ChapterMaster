@@ -81,10 +81,18 @@ function scr_ui_reclusiam() {
     draw_set_halign(fa_left);
     if (!struct_exists(reclusiam_vars, "ministry")) reclusiam_vars.ministry = false;
     if (chapel_button(xx + 955, yy + 70, reclusiam_vars.ministry ? "Penitorium" : "Ministry", 145)) {
+        reclusiam_vars.watch_open = false;
         reclusiam_vars.ministry = !reclusiam_vars.ministry;
         reclusiam_vars.roll = chapel_roll();
     }
-    if (reclusiam_vars.ministry) {
+    if (!struct_exists(reclusiam_vars,"watch_open")) reclusiam_vars.watch_open = false;
+    if (chapel_button(xx+1417,yy+70,reclusiam_vars.watch_open ? "Back" : "Cult watch",150)) {
+        reclusiam_vars.watch_open = !reclusiam_vars.watch_open;
+        reclusiam_vars.watch_view = cult_watch_view(2);
+    }
+    if (reclusiam_vars.watch_open) {
+        cult_watch_panel(xx+965,yy+110,reclusiam_vars.watch_view);
+    } else if (reclusiam_vars.ministry) {
         chapel_panel(xx + 965, yy + 110, reclusiam_vars.roll);
     } else {
         draw_set_font(cjk_font(fnt_40k_30b));
@@ -390,7 +398,7 @@ function chapel_panel(_x, _y, _r) {
     }
     var _ink = make_color_rgb(231, 196, 130);
     draw_set_halign(fa_left);
-    field_text(_x + 158, _y - 36, "RECLUSIAM    /    " + chapel_rite(), 432, _ink);
+    field_text(_x + 158, _y - 36, "RECLUSIAM    /    " + chapel_rite(), 278, _ink);
     field_text(_x, _y, "Mean resolve " + string(round(_r.total / max(1, _r.count))) + "    /    " + string(array_length(_r.concerns))
         + " at risk    /    Deputy " + _r.deputy, 590, c_white);
     var _n = array_length(_r.priests);

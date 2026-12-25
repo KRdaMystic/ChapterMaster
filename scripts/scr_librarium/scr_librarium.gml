@@ -127,6 +127,12 @@ function scr_librarium() {
     draw_set_alpha(1);
     draw_set_color(c_gray);
     draw_rectangle(xx + 945, yy + 66, xx + 1580, yy + 818, 1); // Right librarium box
+    if (!instance_exists(obj_popup)) {
+        if (!variable_instance_exists(id,"psychic_watch_view") || !is_struct(psychic_watch_view) || psychic_watch_view.turn != obj_controller.turn) {
+            psychic_watch_view = cult_watch_view(1);
+        }
+        cult_watch_panel(xx+970,yy+92,psychic_watch_view);
+    }
 
     var _head = get_department_head(eCHAPTER_DEPARTMENTS.LIB);
     var _head_found = is_struct(_head);
@@ -373,4 +379,221 @@ function equip_artifact_popup_draw() {
     if (cancel_button.draw()) {
         instance_destroy();
     }
+}
+
+// Watch orders live in each Marine's existing saved spirit record.
+// 0 Watch, 1 Investigate (priority over ministry), 2 Stand down.
+function cult_watch_role(_u) {
+    if (_u.has_role(eROLE.LIBRARIAN) || _u.has_role(eROLE.CHIEFLIBRARIAN)
+        || _u.has_role(eROLE.CODICIERY) || _u.has_role(eROLE.LEXICANUM)) return 1;
+    if (_u.has_role(eROLE.CHAPLAIN) || _u.has_role(eROLE.MASTERCHAPLAIN)) return 2;
+    return 0;
+}
+
+function cult_watch_orders(_u) {
+    var _p = chapel_state(_u);
+    if (!struct_exists(_p,"cult_watch") || !is_struct(_p.cult_watch)) {
+        _p.cult_watch = {mode:0,system:"",planet:0,missions:0};
+    }
+    return _p.cult_watch;
+}
+
+function cult_watch_star(_u) {
+    if (_u.planet_location > 0) {
+        if (!instance_exists(obj_star)) return noone;
+        return find_star_by_name(_u.location_string == "home" ? obj_ini.home_name : _u.location_string);
+    }
+    if (_u.ship_location < 0) return noone;
+    for (var i = 0; i < instance_number(obj_p_fleet); i++) {
+        var _fleet = instance_find(obj_p_fleet,i);
+        if (_fleet.action != "" || !instance_exists(_fleet.orbiting) || array_length(_fleet.complex_route)) continue;
+        if (array_contains(_fleet.full_ship_array(),_u.ship_location)) return _fleet.orbiting;
+    }
+    return noone;
+}
+
+function cult_watch_site(_site) {
+    if (!struct_exists(_site,"disruption")) _site.disruption = 0;
+    if (!struct_exists(_site,"delayed")) _site.delayed = false;
+}
+
+// A single action per discipline per planet. Work on the closest deadline
+// first. A focus set in orbit applies only while still at that system.
+function cult_watch_target(_u,_role,_orders,_star,_used) {
+    var _land = _u.planet_location;
+    if (_role == 2 && _land <= 0) return 0;
+    var _focus = _land > 0 ? _land : (_orders.system == _star.name ? _orders.planet : 0);
+    var _pick = 0;
+    var _best = 0;
+    for (var p = 1; p <= _star.planets; p++) {
+        if (_focus > 0 && _focus != p) continue;
+        if (array_contains(["Dead","Space Hulk","Daemon"],_star.p_type[p])) continue;
+        if (struct_exists(_used,_star.name + "/" + string(p) + "/" + string(_role))) continue;
+        var _site = strike_feature(_star,p,eP_FEATURES.CHAOS_SHRINE);
+        var _score = 0;
+        if (is_struct(_site) && _star.p_chaos[p] > 0) {
+            _score = (_site.chanting ? 600 : 400) - clamp(_site.ritual_at-obj_controller.turn,0,10);
+        } else if (_orders.mode == 1 && !strike_support(_star,p,eFACTION.CHAOS)) {
+            _score = _role == 1 ? _star.p_heresy_secret[p] : _star.p_heresy[p];
+        }
+        if (_score > _best) {
+            _pick = p;
+            _best = _score;
+        }
+    }
+    return _pick;
+}
+
+function cult_watch_act(_u,_role,_orders,_star,_p) {
+    var _site = strike_feature(_star,_p,eP_FEATURES.CHAOS_SHRINE);
+    var _place = _star.name + " " + scr_roman(_p);
+    var _line = "";
+    var _alert = false;
+    var _lib = _role == 1;
+    if (is_struct(_site) && _star.p_chaos[_p] > 0) {
+        cult_watch_site(_site);
+        if (_site.player_hidden) {
+            _site.player_hidden = 0;
+            _site.planet_display = "Exposed Shrine";
+            _line = _lib ? "Located a hidden shrine by psychic divination." : "Uncovered a shrine among the faithful.";
+            _alert = true;
+        } else {
+            var _power = _lib ? (_u.planet_location > 0 ? 2 : 1) : 2;
+            _site.disruption = min(5,_site.disruption + _power);
+            if (_site.disruption >= 5) {
+                delete_features(_star.p_feature[_p],eP_FEATURES.CHAOS_SHRINE);
+                // The planetary AI rolls for new shrines later in this same turn.
+                if (!variable_instance_exists(_star,"cult_ward")) _star.cult_ward = {};
+                _star.cult_ward[$ string(_p)] = obj_controller.turn;
+                _line = "Shrine destroyed. The summoning was prevented.";
+                _alert = true;
+            } else {
+                _line = (_lib ? "Psychic interdiction " : "Rites of purification ") + string(_site.disruption) + "/5.";
+                if (_lib && _site.chanting && !_site.delayed) {
+                    _site.delayed = true;
+                    _site.ritual_at++;
+                    _line += " Breach delayed one turn.";
+                    _alert = true;
+                }
+            }
+        }
+    } else if (_lib) {
+        var _hidden = _star.p_heresy_secret[_p];
+        _star.p_heresy_secret[_p] = max(0,_hidden-4);
+        _line = "Hidden heresy " + string(_hidden) + "% to " + string(_star.p_heresy_secret[_p]) + "%.";
+    } else {
+        var _visible = _star.p_heresy[_p];
+        _star.p_heresy[_p] = max(0,_visible-5);
+        _line = "Public heresy " + string(_visible) + "% to " + string(_star.p_heresy[_p]) + "%.";
+    }
+    _orders.missions++;
+    var _report = _place + " | " + _u.name_role() + " | " + _line;
+    marine_record_downtime(_u,_place + " / " + _line,false);
+    array_insert(obj_ini.cult_reports,0,"T" + string(obj_controller.turn) + "  " + _report);
+    if (array_length(obj_ini.cult_reports) > 60) array_resize(obj_ini.cult_reports,60);
+    if (_alert) scr_event_log("green",_report,_star.name);
+}
+
+function cult_watch_turn() {
+    var _used = {};
+    var _agents = [];
+    for (var c = 0; c <= obj_ini.companies; c++) {
+        for (var i = 0; i < company_length(c); i++) {
+            var _u = fetch_unit([c,i]);
+            if (!is_struct(_u) || _u.base_group != "astartes") continue;
+            var _role = cult_watch_role(_u);
+            if (!_role || !marine_can_relax(_u) || _u.assignment() != "none") continue;
+            var _orders = cult_watch_orders(_u);
+            if (_orders.mode == 2 || (_role == 2 && _orders.mode == 0 && chapel_state(_u).duty != 0)) continue;
+            var _star = cult_watch_star(_u);
+            if (!instance_exists(_star)) continue;
+            // Resolve local librarians before orbital support, then chaplains.
+            var _priority = _role == 2 ? 2 : (_u.planet_location > 0 ? 0 : 1);
+            array_push(_agents,{person:_u,role:_role,orders:_orders,star:_star,priority:_priority});
+        }
+    }
+    array_sort(_agents,function(_a,_b){return _a.priority - _b.priority;});
+    for (var i = 0; i < array_length(_agents); i++) {
+        var _a = _agents[i];
+        var _p = cult_watch_target(_a.person,_a.role,_a.orders,_a.star,_used);
+        if (_p <= 0) continue;
+        _used[$ _a.star.name + "/" + string(_p) + "/" + string(_a.role)] = true;
+        cult_watch_act(_a.person,_a.role,_a.orders,_a.star,_p);
+    }
+}
+
+function cult_watch_view(_role) {
+    var _view = {role:_role,turn:obj_controller.turn,officers:[],index:0,page:0};
+    for (var c = 0; c <= obj_ini.companies; c++) {
+        for (var i = 0; i < company_length(c); i++) {
+            var _u = fetch_unit([c,i]);
+            if (!is_struct(_u) || _u.base_group != "astartes" || _u.allegiance != global.chapter_name) continue;
+            if (cult_watch_role(_u) == _role) array_push(_view.officers,_u);
+        }
+    }
+    return _view;
+}
+
+function cult_watch_panel(_x,_y,_view) {
+    var _gold = make_color_rgb(231,196,130);
+    var _lib = _view.role == 1;
+    var _n = array_length(_view.officers);
+    draw_set_font(cjk_font(fnt_40k_14b));
+    draw_set_halign(fa_left);
+    draw_set_color(_gold);
+    field_text(_x,_y,_lib ? "LIBRARIUM    /    Psychic watch" : "RECLUSIAM    /    Cult watch",575,_gold,1.15);
+    if (!_n) {
+        field_text(_x,_y+58,_lib ? "No trained Librarians in service." : "No ordained Chaplains in service.",580,c_gray);
+    } else {
+        if (chapel_button(_x,_y+42,"<",36)) _view.index = (_view.index+_n-1) % _n;
+        if (chapel_button(_x+549,_y+42,">",36)) _view.index = (_view.index+1) % _n;
+        var _u = _view.officers[_view.index];
+        var _o = cult_watch_orders(_u);
+        var _star = cult_watch_star(_u);
+        var _land = _u.planet_location;
+        var _station = "In transit or unavailable";
+        if (instance_exists(_star)) {
+            _station = _star.name + (_land > 0 ? " " + scr_roman(_land) : " / In orbit");
+        }
+        field_text(_x+48,_y+46,string(_view.index+1)+"/"+string(_n)+"   "+_u.name_role(),490,c_white);
+        field_text(_x,_y+85,_station+"     /     Actions completed  "+string(_o.missions),580,c_gray);
+        var _modes = ["Watch","Investigate","Stand down"];
+        for (var i = 0; i < 3; i++) {
+            if (chapel_button(_x+198*i,_y+120,(_o.mode == i ? "> " : "")+_modes[i],188)) _o.mode = i;
+        }
+        var _state = "Watch for shrines. Other duties continue on quiet turns.";
+        if (_o.mode == 1) _state = _lib ? "Also reduce hidden heresy by up to 4 points." : "Also reduce public heresy by up to 5 points. Takes priority over ministry.";
+        if (_o.mode == 2) _state = "No investigations. Normal duties continue.";
+        if (!_lib && _o.mode == 0 && chapel_state(_u).duty != 0) _state = "Assigned ministry duty takes priority. Select Investigate to override.";
+        field_text(_x,_y+164,_state,585,_gold);
+        if (_lib && _land <= 0 && instance_exists(_star)) {
+            var _p = _o.system == _star.name ? _o.planet : 0;
+            if (chapel_button(_x,_y+204,_p == 0 ? "Focus   /   Most urgent" : "Focus   /   "+_star.name+" "+scr_roman(_p),289)) {
+                _o.system = _star.name;
+                _o.planet = (_p+1) % (_star.planets+1);
+            }
+            field_text(_x+305,_y+208,"Click to cycle planets",280,c_gray);
+        } else {
+            field_text(_x,_y+210,_land > 0 ? "Working on the local planet only." : (_lib ? "Enter orbit to begin surveillance." : "Deploy to a planet to investigate."),585,c_white);
+        }
+    }
+    field_text(_x,_y+257,"Expose the shrine first. At 5 disruption the ritual fails.",585,c_white);
+    field_text(_x,_y+286,_lib ? "Orbit +1   /   Surface +2   /   Delay chanting once per shrine." : "Surface +2   /   Work with a Librarian to stop an imminent breach.",585,c_gray);
+    field_box(_x,_y+330,585,1,_gold);
+    field_text(_x,_y+346,"Joint investigation reports",585,_gold);
+    var _reports = obj_ini.cult_reports;
+    var _pages = max(1,ceil(array_length(_reports)/4));
+    _view.page = min(_view.page,_pages-1);
+    if (!array_length(_reports)) field_text(_x,_y+390,"No findings yet. Reports arrive at turn end.",580,c_gray);
+    for (var i = 0; i < 4; i++) {
+        var _index = _view.page*4+i;
+        if (_index >= array_length(_reports)) break;
+        var _row = _reports[_index];
+        var _split = string_last_pos(" | ",_row);
+        field_text(_x,_y+385+i*60,string_copy(_row,1,_split-1),580,c_white);
+        field_text(_x,_y+411+i*60,string_delete(_row,1,_split+2),580,c_gray);
+    }
+    if (chapel_button(_x,_y+638,"Previous",130)) _view.page = max(0,_view.page-1);
+    if (chapel_button(_x+455,_y+638,"Next",130)) _view.page = min(_pages-1,_view.page+1);
+    field_text(_x+255,_y+642,string(_view.page+1)+" / "+string(_pages),155,c_gray);
 }

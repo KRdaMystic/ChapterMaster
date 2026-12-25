@@ -1005,6 +1005,7 @@ function strike_gate_tick(_star,_p,_turn) {
         strike_wave(_star,_p,_gate,_turn);
         return;
     }
+    if (variable_instance_exists(_star,"cult_ward") && _star.cult_ward[$ string(_p)] == _turn) return;
     var _cult = _star.p_chaos[_p];
     if (_cult <= 0) {
         if (is_struct(_site)) strike_disrupt(_star,_p);
