@@ -1,3 +1,15 @@
+// The Chapter Master retains the HQ slot. The deployable company Captain serves as Lieutenant.
+function chapter_master_commands_company(_company) {
+    return _company == 1 && (global.chapter_name == "Salamanders" || global.chapter_name == "Crimson Fists");
+}
+
+function company_command_heading(_company, _title) {
+    if (!chapter_master_commands_company(_company) || array_length(obj_ini.TTRPG[0]) == 0) return _title;
+    var _master = cm_obj().get_struct();
+    if (!is_struct(_master) || !_master.has_role(eROLE.CHAPTERMASTER)) return _title;
+    return localize("{0}  |  Led by Chapter Master {1}", [_title, _master.name()]);
+}
+
 /// @self Asset.GMObject.obj_controller
 function load_marines_into_ship(system, ship, units, reload = false) {
     /// @self Asset.GMObject.obj_controller
@@ -401,7 +413,13 @@ function company_specific_management() {
         }
     }
     // Draw the company followed by chapters name
-    draw_text(800, 64, localize("{0}, {1}", [_company_name, global.chapter_name]));
+    var _heading = company_command_heading(managing, localize("{0}, {1}", [_company_name, global.chapter_name]));
+    if (chapter_master_commands_company(managing)) {
+        var _fit = min(0.8, 900 / max(1, string_width(_heading)));
+        draw_text_transformed(800, 67, _heading, _fit, 0.8, 0);
+    } else {
+        draw_text(800, 64, _heading);
+    }
     if (managing <= 10) {
         var _text_input = management_objects.company_namer;
 
@@ -779,9 +797,9 @@ function scr_ui_manage() {
                         location: "",
                         opposite: false,
                     },
-                    purpose: localize("{0} Company Captain Candidates", [int_to_roman(managing)]),
+                    purpose: chapter_master_commands_company(managing) ? localize("First Company Lieutenant Candidates") : localize("{0} Company Captain Candidates", [int_to_roman(managing)]),
                     purpose_code: "captain_promote",
-                    button_text: localize("New Captain Required"),
+                    button_text: chapter_master_commands_company(managing) ? localize("Appoint Lieutenant") : localize("New Captain Required"),
                     unit_check: "captain",
                 },
                 {

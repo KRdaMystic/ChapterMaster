@@ -182,6 +182,9 @@ function draw_popup_promotion() {
         for (var r = 0; r < array_length(promote_roles); r++) {
             var _name = promote_roles[r].name;
             var _data = promote_roles[r];
+            if (chapter_master_commands_company(target_comp) && _data.role_id == eROLE.CAPTAIN) {
+                _name = "Lieutenant";
+            }
             if (_name != "") {
                 draw_set_alpha(1);
                 check = " ";

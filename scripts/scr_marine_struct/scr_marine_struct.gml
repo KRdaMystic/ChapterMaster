@@ -1900,6 +1900,9 @@ function TTRPG_stats(faction, comp, mar, class = "marine", other_spawn_data = {}
 
         if (include_role) {
             var _temp_role = squad_role();
+            if (chapter_master_commands_company(company) && has_role(eROLE.CAPTAIN)) {
+                _temp_role = "Lieutenant";
+            }
             if (role_style != "") {
                 _temp_role = role_style + " " + _temp_role;
             }
