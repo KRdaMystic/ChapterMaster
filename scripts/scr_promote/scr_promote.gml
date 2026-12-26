@@ -7,23 +7,22 @@ function setup_promotion_popup() {
         pip.company = managing;
         pip.selected_for_promotion = new UnitGroup([]);
 
-        var god = 0, nuuum = 0;
         for (var f = 0; f < array_length(display_unit); f++) {
-            if (!man_sel[f] || ma_promote[f] < 1 || obj_controller.man[f] != "man"){
-                continue;
-            }
+            if (!man_sel[f] || obj_controller.man[f] != "man") continue;
             var _unit = obj_controller.display_unit[f];
-            if (_unit.IsSpecialist(SPECIALISTS_RANK_AND_FILE) || _unit.IsSpecialist(SPECIALISTS_SQUAD_LEADERS) ) {
-                if (pip.min_exp == 0) {
-                    pip.min_exp = _unit.experience;
-                }
+            // For veterans the roster marker recommends Honour Guard, not every company post.
+            if (ma_promote[f] < 1 && !_unit.has_role(eROLE.VETERAN) && !_unit.has_role(eROLE.TERMINATOR)) continue;
+            if (pip.selected_for_promotion.number() == 0) {
+                pip.unit_role = ma_role[f];
+                pip.min_exp = _unit.experience;
+            } else {
                 pip.min_exp = min(_unit.experience, pip.min_exp);
             }
-            if ((god == 0) ) {
-                god = 1;
-                pip.unit_role = ma_role[f];
-            }
             pip.selected_for_promotion.push(_unit);
+        }
+        if (pip.selected_for_promotion.number() == 0) {
+            instance_destroy(pip);
+            return;
         }
 
         with (pip) {
@@ -33,21 +32,14 @@ function setup_promotion_popup() {
             }
             promote_button = new UnitButtonObject({
                 x1: 1450,
-                y1: 491,
+                y1: 531,
                 style: "pixel",
                 label: "Promote",
             });
             promote_button.bind_method = function() {
-                units_to_move = selected_for_promotion.get_from({"stat" : [["experience", min_exp, "inmore"]]}, true, false);
-                // Gets the number of marines in the target company
-                var role_squad_equivilances = {}; //this is the only way to set variables as keys in gml
-                variable_struct_set(role_squad_equivilances, obj_ini.player_role_data[eROLE.TACTICAL].role, "tactical_squad");
-                variable_struct_set(role_squad_equivilances, obj_ini.player_role_data[eROLE.DEVASTATOR].role, "devastator_squad");
-                variable_struct_set(role_squad_equivilances, obj_ini.player_role_data[eROLE.ASSAULT].role, "assault_squad");
-                variable_struct_set(role_squad_equivilances, obj_ini.player_role_data[eROLE.SCOUT].role, "scout_squad");
-                variable_struct_set(role_squad_equivilances, obj_ini.player_role_data[eROLE.VETERAN].role, "veteran_squad");
-                variable_struct_set(role_squad_equivilances, obj_ini.player_role_data[eROLE.TERMINATOR].role, "terminator_squad");
-
+                if (target_role < 0 || !is_struct(all_good) || !all_good.allow_loadout) return;
+                if (min_exp < promote_roles[target_role].exp) return;
+                var units_to_move = selected_for_promotion;
                 var _affected = {};
                 for (var i = 0; i < units_to_move.number(); i++) {
                     _affected[$ string(units_to_move.units[i].company)] = true;
@@ -55,13 +47,14 @@ function setup_promotion_popup() {
 
                 _affected[$ string(target_comp)] = true;
 
-                var _squads = units_to_move.count_squads("all", true);
                 units_to_move.move_to_company(target_comp, false);
 
                 var _target_role = promote_roles[target_role].name
 
                 for (var i = 0; i < units_to_move.number(); i++) {
                     var _unit = units_to_move.units[i];
+                    // Moving within a company does not detach the old role.
+                    if (_unit.role() != _target_role) _unit.remove_from_squad();
                     _unit.update_role(_target_role);
                     _unit.alter_equipment(equipment_set);
                 }
@@ -98,7 +91,7 @@ function setup_promotion_popup() {
             promote_button.bind_scope = pip;
             cancel_button = new UnitButtonObject({
                 x1: 1061,
-                y1: 491,
+                y1: 531,
                 style: "pixel",
                 label: "Cancel",
             });
@@ -108,7 +101,7 @@ function setup_promotion_popup() {
                 YY: 143,
                 set_width: true,
                 width: 571,
-                height: 350,
+                height: 390,
             });
             target_company_radio(min_exp);
             target_comp = 0;
@@ -181,9 +174,10 @@ function draw_popup_promotion() {
         get_unit_promotion_options();
     }
     draw_set_halign(fa_left);
-    draw_text(1020, 290, localize("Target Role:")); //choose new role
+    draw_text(1020, 290, localize("Target Role:") + "   /   Min XP " + string(min_exp)); //choose new role
     var role_x = 0;
     role_y = 0;
+    var _suggested = false;
     if (target_comp != -1) {
         for (var r = 0; r < array_length(promote_roles); r++) {
             var _name = promote_roles[r].name;
@@ -191,11 +185,17 @@ function draw_popup_promotion() {
             if (_name != "") {
                 draw_set_alpha(1);
                 check = " ";
+                if (!_suggested && (_data[$ "squad_label"] ?? "") != "") {
+                    _suggested = true;
+                    draw_text(1365, 290, "Priority: " + _data.squad_label);
+                    check = "*";
+                }
                 if (target_role == r) {
                     check = "x";
                 }
                 if (min_exp < _data.exp) {
-                    draw_set_alpha(0.25);
+                    check = string(_data.exp) + " XP";
+                    draw_set_alpha(0.55);
                 }
                 draw_text(1030 + role_x, 310 + role_y, localize("{0} [{1}]", [localize(_name), check]));
                 if (point_and_click([1030 + role_x, 310 + role_y, 1180 + role_x, 330 + role_y])) {
@@ -207,7 +207,7 @@ function draw_popup_promotion() {
                         all_good = _equip_data.check_set_is_equipable(units , selected_for_promotion);
                     }
                 }
-                if (r % 3 == 0) {
+                if ((r + 1) % 3 == 0) {
                     role_y += 20;
                     role_x = 0;
                 } else {
@@ -219,12 +219,12 @@ function draw_popup_promotion() {
 
     draw_set_alpha(1);
 
-    draw_text(1020, 370, localize("Required Gear:"));
+    draw_text(1020, 390, localize("Required Gear:"));
     var gr = 0, tox = "";
 
     if (target_role > -1) {
         var _draw_x = 1030;
-        var _draw_y = 390;
+        var _draw_y = 410;
         var _draw_step = 20;
         for (var i = 0; i < STANDARD_EQUIP_SLOT_COUNT; i++){
             if (equipment_set[i] == ""){
