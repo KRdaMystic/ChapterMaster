@@ -1,3 +1,46 @@
+// The recovery line is also present in older saves. Keep the stored description
+// intact and use the saved ID so the same relic always has the same history.
+function librarium_artifact_description(_item) {
+    var _text = _item.get_description();
+    if (!string_starts_with(_text,"Recovered by ") || string_pos(" from the reliquary on ",_text) == 0) return _text;
+
+    var _type = _item.get_type_name();
+    var _lore;
+    switch (_type) {
+        case "Relic Blade":
+            _lore = [
+                "Each notch in the guard marks a brother avenged.",
+                "Its last bearer died standing, both hands still locked around the hilt.",
+                "The names of seven fallen duellists run the length of the fuller."
+            ];
+            break;
+        case "Plasma Gun":
+            _lore = [
+                "Its coils still bear the white scars of the last stand at the breach.",
+                "A Techmarine etched a litany of cooling beneath each vent.",
+                "The casing bears a handprint fused into the metal by a final volley."
+            ];
+            break;
+        case "Rosarius":
+            _lore = [
+                "A bolt meant for a Chaplain lies flattened against its silver seal.",
+                "Its field hums the opening note of the Litany of Hate.",
+                "Each link of its chain came from the armour of a fallen brother."
+            ];
+            break;
+        case "Terminator Armour":
+            _lore = [
+                "The helm still plays its last wearer's orders when the seals close.",
+                "The names of the first squad through the breach line the gorget.",
+                "A shattered boarding shield was reforged into its left pauldron."
+            ];
+            break;
+        default:
+            return _text;
+    }
+    return _type + "\n" + _lore[real(_item.artifact_id) mod 3] + "\n\n" + _text;
+}
+
 /// @self Id.Instance.obj_controller
 function set_chapter_arti_data() {
     menu_artifact = -1;
@@ -49,7 +92,7 @@ function scr_librarium_gui() {
             }
         }
     } else if (artif_timer < 1) {
-        artif_descr = cur_arti.get_description();
+        artif_descr = librarium_artifact_description(cur_arti);
         var _bearer_text = cur_arti.get_bearer_text();
         if (_bearer_text != "") {
             artif_descr += $"\n\n{_bearer_text}";
