@@ -1283,7 +1283,8 @@ function strike_create(_star, _p, _feat) {
     if (_feat.f_type == eP_FEATURES.SYNAPSE_NEST) _kind = 5;
     if (_feat.f_type == eP_FEATURES.RELIC_VAULT) _kind = 6;
     var _op = {star:_star,p:_p,feat:_feat,kind:_kind,round:1,active:0,page:0,teams:[],started:false,
-        finished:false,won:false,brief:"",intel:false,charges:0,log:"Select up to three squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
+        scene:"",opening:"",approach:"",scouted:false,screen:false,duel:"",deed:"",late_deed:false,loss:"",delegated:false,
+        finished:false,won:false,brief:"",intel:false,charges:0,log:"Select one or two squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
         links:[[1,2],[0,3],[0,4],[1,4,5],[2,3,5],[3,4]], guards:[0,3,2,5,3,5]};
     _op.commander = strike_commander(_feat);
     _op.extraction = _kind == 4 || _kind == 6;
@@ -1337,13 +1338,180 @@ function strike_create(_star, _p, _feat) {
     // Cautious Captains request instructions if fewer than ten Marines can enter.
     if (_op.auto_run && _feat.strike_policy == 1) {
         var _ready = 0;
-        for (var i = 0; i < min(3,array_length(_op.pool)); i++) _ready += _op.pool[i].alive;
+        for (var i = 0; i < min(2,array_length(_op.pool)); i++) _ready += _op.pool[i].alive;
         if (_ready < 10) _op.auto_run = false;
     }
     return _op;
 }
 
+// Scene actors are live members of this strike. Only the resulting text survives it.
+function strike_actor(_team,_except = undefined,_support = false) {
+    var _best = undefined;
+    var _score = -1;
+    for (var i = 0; i < array_length(_team.members); i++) {
+        var _m = _team.members[i];
+        if (_m.hp <= 0 || _m == _except) continue;
+        var _u = _m.unit;
+        var _rank = _u.weapon_skill;
+        if (_u.has_role(eROLE.SERGEANT) || _u.has_role(eROLE.VETERANSERGEANT)) _rank += 200;
+        if (_support && (_m.medic || _u.has_role(eROLE.TECHMARINE) || _u.has_role(eROLE.LIBRARIAN))) _rank += 300;
+        if (_support && _m.priest) _rank += 500;
+        if (_rank > _score) {
+            _score = _rank;
+            _best = _m;
+        }
+    }
+    return _best;
+}
+
+function strike_opening(_op) {
+    var _first = _op.teams[0];
+    var _lead = strike_actor(_first).unit.name_role(false);
+    var _arrival = [
+        "Someone in the tunnels was reciting the squad's private vox codes. The voice belonged to a brother dead for a century.",
+        "A gun fired from the keep. For a moment its muzzle flash lit the cages hanging over the fuel dump.",
+        "The first thing through the gate was a bell. It hung in the air, tolling once for every Marine on the approach.",
+        "The floor shifted beneath their boots. Thousands of metal fingers were tapping against the underside of the stone.",
+        "The last transmission from the Uplink was a list of Imperial officers. One of them had signed the landing orders.",
+        "The gaunts all turned at once. Somewhere beyond the spore haze, a single mind had caught their scent.",
+        "A fragment of the Chapter's funeral hymn came over the vox. The signal was coming from inside the sealed Vault."
+    ];
+    _op.opening = _arrival[_op.kind] + " " + _lead + " called a halt.";
+    if (array_length(_op.teams) == 2) {
+        var _wing = _op.teams[1];
+        _op.opening += " " + strike_actor(_wing).unit.name_role(false) + " brought " + _wing.title + " up on the flank.";
+    }
+    if (_op.commander.escapes > 0) _op.opening += " " + strike_commander_label(_op.commander) + " had escaped them before.";
+    _op.guide = _lead;
+    for (var i = 0; i < array_length(_op.teams); i++) {
+        var _team = _op.teams[i];
+        for (var j = 0; j < array_length(_team.members); j++) {
+            var _m = _team.members[j];
+            if (_m.hp > 0 && _m.scout) {
+                _op.guide = _m.unit.name_role(false);
+                _op.scouted = true;
+                return;
+            }
+        }
+    }
+}
+
+function strike_approach(_op,_flank) {
+    if (_op.approach != "") return;
+    if (_flank) {
+        var _cut = _op.scouted ? 3 : 2;
+        _op.guards[4] = max(0,_op.guards[4]-_cut);
+        _op.approach = _op.guide + " found a narrow passage into the " + _op.zones[4] + " and caught the sentries from behind.";
+    } else {
+        _op.screen = true;
+        _op.approach = "The brothers closed ranks. The rearguard watched the angles the point man could not see.";
+    }
+    _op.log = _op.approach;
+    _op.scene = "";
+}
+
+function strike_encounter(_op,_t) {
+    var _fighter = strike_actor(_t);
+    var _second = strike_actor(_t,_fighter,true);
+    var _u = _fighter.unit;
+    var _foes = ["a hulking Purestrain","a scarred Nob","a traitor champion","a Lychguard","a battlesuit pilot","a Tyrant Guard","a champion of the Dark Gods"];
+    var _tasks = ["marked the brood chamber","cleared a path to the command bunker","set the first charge beneath the arch","traced the lock circuits","found the cipher terminal","marked the Tyrant's exposed flank","located the Chapter seal"];
+    var _weapon = "";
+    if (_u.get_weapon_one_data("melee_hands") > 0) _weapon = _u.weapon_one();
+    else if (_u.get_weapon_two_data("melee_hands") > 0) _weapon = _u.weapon_two();
+    var _odds = round(clamp(30 + _u.weapon_skill * 0.6 + (_weapon != "" ? 8 : 0)
+        + (_t.bond-1)*50 - 20*(1-_fighter.hp/_fighter.maxhp) - 4*min(3,_op.commander.escapes),25,90));
+    _op.encounter = {team:_t, fighter:_fighter, second:_second, odds:_odds, weapon:_weapon,
+        hero:_u.name_role(false), foe:_foes[_op.kind], task:_tasks[_op.kind]};
+    _op.scene = "challenge";
+}
+
+function strike_answer(_op,_duel) {
+    if (_op.scene != "challenge") return;
+    var _e = _op.encounter;
+    var _hero = _e.hero;
+    var _foe = _e.foe;
+    var _story = "";
+    var _cut = 1;
+    _op.roll_text = "";
+    if (_duel) {
+        var _roll = irandom(99)+1;
+        _op.roll_text = "Weapon skill test     /     " + string(_roll) + " rolled     /     " + string(_e.odds) + " or less needed";
+        _story = _hero + " met " + _foe + " in single combat. ";
+        if (_roll <= _e.odds) {
+            _cut = 4;
+            if (is_struct(_e.second)) {
+                _story += "While they fought, " + _e.second.unit.name_role(false);
+                if (_e.team.alive > 2) _story += " took command of the remaining brothers and";
+                _story += " " + _e.task + ". ";
+                if (_op.kind == 2) _op.charges = 1;
+            }
+            if (_op.kind == 2 && (_e.weapon == "Chainsword" || _e.weapon == "Chain Sword")) {
+                _story += "More traitors poured through the gate. " + _hero + " raised the champion's head, his chainsword still spitting gore. \"Who stands next?\"";
+            } else if (_e.weapon != "") {
+                _story += "A feint drew the guard high. " + _hero + " drove his " + _e.weapon + " into the opening and the foe fell.";
+            } else _story += _hero + " slipped inside the guard and crushed his foe against the wall.";
+        } else {
+            _cut = 0;
+            var _m = _e.fighter;
+            _m.hp = max(1,_m.hp-ceil(_m.maxhp*0.35));
+            strike_refresh(_e.team);
+            _story += "A blow split his breastplate. He staggered back, wounded, and the enemy closed the gap.";
+        }
+    } else {
+        _story = _hero + " refused to be drawn out by " + _foe + ". ";
+        if (_e.team.alive > 1) _story += "At his signal the squad fired as one, forcing the enemy back.";
+        else _story += "He used the broken ground to slip past the sentry.";
+    }
+    var _floor = (_op.kind < 2 || _op.kind == 5) ? 1 : 0;
+    var _before = _op.guards[5];
+    _op.guards[5] = max(_floor,_before-_cut);
+    _op.duel = _story;
+    _op.effect = _op.zones[5] + " defenders reduced by " + string(_before-_op.guards[5]) + ".";
+    if (_op.kind == 2 && _op.charges == 1) _op.effect += " First charge armed.";
+    _op.log = _op.effect;
+    _op.scene = "result";
+}
+
+function strike_record_deed(_op,_t) {
+    if (_op.deed != "") return;
+    var _actor = strike_actor(_t,undefined,true);
+    var _name = _actor.unit.name_role(false);
+    var _acts = ["found a trail of wet footprints leading into the nest.","ignited the fuel dump. One by one the guns above them fell silent.",
+        "ran the detonator cable across the shrine floor.","cut the relay. The dead stopped rising.",
+        "tore the cipher free as the drones turned for the landing zone.","severed the node. The swarm stumbled out of step.",
+        "knelt at the shrine and spoke the words of consecration."];
+    if (_op.kind == 6 && _op.intel) _op.deed = _name + " lifted " + _op.feat.relic_name + " from its broken reliquary.";
+    else _op.deed = _name + " " + _acts[_op.kind];
+}
+
+function strike_chronicle(_op) {
+    var _story = _op.opening;
+    if (_op.approach != "") _story += " " + _op.approach;
+    if (_op.deed != "" && !_op.late_deed) _story += " " + _op.deed;
+    if (_op.duel != "") _story += " " + _op.duel;
+    if (_op.late_deed) _story += " " + _op.deed;
+    if (_op.won) {
+        var _ends = ["The brood fell silent as the last shot echoed down the tunnels.",
+            "The keep fell. Below it, the surviving Orks were already fighting over the dead commander's weapons.",
+            "The charges blew. The gate folded in on itself, cutting the tolling bell short.",
+            "The last lock turned. For the first time since the descent, the stone was still.",
+            "The cipher reached the lander. The names on the list were already on their way to the Chapter.",
+            "The Tyrant fell. Released from its will, the gaunts scattered into the haze.",
+            "As the relic crossed the landing ramp, the brothers took up the hymn where the transmission had ended."];
+        _story += " " + _ends[_op.kind];
+    } else if (!array_length(_op.teams)) _story = "The window closed before a squad deployed. The enemy regrouped.";
+    else if (_op.round > 6) _story += " The sixth round passed. The enemy had bought enough time to regroup.";
+    else _story += " Contact broke off before the objective could be secured.";
+    return _story + _op.loss;
+}
+
 function strike_hit(_op, _t, _risk) {
+    if (_op.screen) {
+        _op.screen = false;
+        _op.log = "The rearguard intercepted the attack.";
+        return;
+    }
     if (_t.alive <= 0) return;
     var _live = [];
     for (var i = 0; i < array_length(_t.members); i++) {
@@ -1358,12 +1526,19 @@ function strike_hit(_op, _t, _risk) {
 
 // Move, attack, interact and overwatch all spend the same AP in both modes.
 function strike_action(_op,_t,_act,_to) {
-    if (_op.finished || _t.alive <= 0 || _t.ap <= 0) return false;
+    if (_op.scene != "" || _op.finished || _t.alive <= 0 || _t.ap <= 0) return false;
     var _at = _t.cell;
     var _near = array_contains(_op.links[_at],_to);
     if (_act == "Move") {
         if (!_near || _op.guards[_at] > 0 || ((_op.kind == 0 || _op.kind == 3 || _op.kind == 5) && _to == 5 && !_op.intel)) return false;
         _t.cell = _to;
+        if (_to == 5 && _op.duel == "" && (_op.started || _op.delegated)) {
+            strike_encounter(_op,_t);
+            if (_op.delegated) {
+                strike_answer(_op,_op.encounter.odds >= (_op.feat.strike_policy == 1 ? 80 : 60) && _op.encounter.fighter.hp > _op.encounter.fighter.maxhp/2);
+                _op.scene = "";
+            }
+        }
         if (_op.extraction && _op.carrier == _t && _to == 0) _op.won = true;
         _op.log = _t.title + " advanced to " + _op.zones[_to];
         if (_op.kind == 0 && !_op.intel && !_t.scouts && !_t.psy && random(1) < 0.5) strike_hit(_op,_t,1);
@@ -1417,6 +1592,10 @@ function strike_action(_op,_t,_act,_to) {
             _op.log = "Charges armed " + string(_op.charges) + "/3";
             _op.won = _op.charges >= 3;
         } else return false;
+        if (_op.deed == "") {
+            _op.late_deed = _op.duel != "";
+            strike_record_deed(_op,_t);
+        }
     } else if (_act == "Guard" && !_t.guard) {
         _t.guard = true;
         _op.log = _t.title + " covering the approach.";
@@ -1428,7 +1607,7 @@ function strike_action(_op,_t,_act,_to) {
 }
 
 function strike_round(_op) {
-    if (_op.finished) return;
+    if (_op.scene != "" || _op.finished) return;
     var _alive = 0;
     if (_op.kind == 3 && !_op.intel) _op.guards[5]++;
     if (_op.kind == 5 && !_op.intel) _op.guards[5]++;
@@ -1468,7 +1647,12 @@ function strike_round(_op) {
 
 function strike_delegate(_op) {
     if (!array_length(_op.teams)) {
-        for (var i = 0; i < min(3,array_length(_op.pool)); i++) array_push(_op.teams,_op.pool[i]);
+        for (var i = 0; i < min(2,array_length(_op.pool)); i++) array_push(_op.teams,_op.pool[i]);
+    }
+    _op.delegated = true;
+    if (array_length(_op.teams) && _op.approach == "") {
+        strike_opening(_op);
+        strike_approach(_op,_op.scouted || _op.feat.strike_policy != 1);
     }
     while (!_op.finished) {
         for (var i = 0; i < array_length(_op.teams); i++) {
@@ -1549,6 +1733,7 @@ function strike_settle(_op) {
                 _save = false;
             }
             if (_m.hp <= 0) {
+                if (_op.loss == "") _op.loss = " " + _u.name_role(false) + " was among the fallen.";
                 array_push(_dead,_u.uid);
                 continue;
             }
@@ -1631,7 +1816,8 @@ function strike_settle(_op) {
     var _report = "Strike | " + _s.name + " " + scr_roman(_p) + " | " + _op.title + _target
         + _outcome + " | " + _feat.strike_command + _names
         + " | Killed " + string(array_length(_dead)) + " | Wounded " + string(_wounds);
-    battle_report_add(_report,obj_controller.turn,obj_ini.sector_handler.date());
+    _op.account = strike_chronicle(_op);
+    battle_report_add(_report + "\n" + _op.account,obj_controller.turn,obj_ini.sector_handler.date());
     _op.log = _report;
 }
 
@@ -1683,6 +1869,45 @@ function strike_button(_x,_y,_w,_label,_selected = false) {
     return _over && mouse_check_button_pressed(mb_left);
 }
 
+function strike_passage(_text,_y,_h) {
+    draw_set_color(c_white);
+    var _scale = min(1.15,_h / max(1,string_height_ext(_text,25,1170)));
+    draw_text_ext_transformed(112,_y,_text,25,1170,_scale,_scale,0);
+}
+
+function strike_scene_draw(_op) {
+    var _gold = $83d2eb;
+    field_box(88,238,1400,506,$201f19);
+    field_box(88,238,1400,506,$574837,true);
+    if (_op.scene == "entry") {
+        field_text(112,264,"I     /     THE APPROACH",1200,_gold,1.4);
+        strike_passage(_op.opening,326,132);
+        strike_passage(_op.guide + " can take a side passage to the " + _op.zones[4] + ". The alternative is to keep the formation tight.",475,85);
+        field_text(112,602,"Flank     /     Remove " + string(_op.scouted ? 3 : 2) + " guards at the " + _op.zones[4] + (_op.scouted ? " with Scout guidance." : "."),1280,_gold);
+        field_text(112,650,"Close ranks     /     Prevent the first hit from enemy fire or an ambush.",1280,_gold);
+        if (strike_button(88,795,470,"Take the side passage")) strike_approach(_op,true);
+        else if (strike_button(580,795,470,"Close ranks")) strike_approach(_op,false);
+    } else if (_op.scene == "challenge") {
+        var _e = _op.encounter;
+        field_text(112,264,"II     /     " + _op.zones[5] + "     /     ROUND " + string(_op.round),1200,_gold,1.4);
+        strike_passage("At the " + _op.zones[5] + ", " + _e.foe + " steps into the path of " + _e.team.title + ". " + _e.hero + " moves to meet the challenge.",326,106);
+        var _support = is_struct(_e.second) ? _e.second.unit.name_role(false) + " can take command of the objective." : "He stands alone.";
+        strike_passage(_support,447,76);
+        var _benefit = _op.kind == 2 && is_struct(_e.second) ? " and arm one charge" : "";
+        field_text(112,559,"Single combat     /     " + string(_e.odds) + "% to break up to four guards" + _benefit + ". Failure costs the duellist up to 35% of maximum health.",1330,_gold);
+        field_text(112,610,"Hold formation     /     Drive back one guard without risking a duel. Commanders must still be slain in battle.",1320,_gold);
+        if (_e.weapon != "") field_text(112,663,"Weapon     /     " + _e.weapon,1280,c_white);
+        if (strike_button(88,795,470,"Accept the challenge")) strike_answer(_op,true);
+        else if (strike_button(580,795,470,"Hold formation")) strike_answer(_op,false);
+    } else {
+        field_text(112,264,"II     /     " + _op.zones[5],1200,_gold,1.4);
+        strike_passage(_op.duel,335,220);
+        field_text(112,597,_op.roll_text,1280,_gold);
+        field_text(112,653,_op.effect,1280,c_white);
+        if (strike_button(88,795,470,"Return to the strike")) _op.scene = "";
+    }
+}
+
 /// @self Id.Instance.obj_turn_end
 function strike_draw(_op) {
     draw_set_alpha(1);
@@ -1698,11 +1923,16 @@ function strike_draw(_op) {
     field_text(88,109,_op.title,1400,_gold,1.8);
     field_text(88,146,_op.intel_line,1410,_green);
     field_text(88,177,_op.brief,1410,c_white,1.1);
-    field_text(88,736,_op.log,1410,_gold,1.1);
+    if (!_op.finished && _op.scene != "") {
+        strike_scene_draw(_op);
+        return;
+    }
+    if (!_op.finished) field_text(88,736,_op.log,1410,_gold,1.1);
     if (_op.finished) {
         var _success = ["CULT BROKEN","COMMANDER SLAIN","GATE DESTROYED","TOMB SEALED","CIPHER EXTRACTED","HIVE TYRANT SLAIN","RELIC RECOVERED"];
-        field_text(88,337,_op.won ? _success[_op.kind] : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
-        field_text(88,405,"The operation has been entered in Battle Reports.",1400,c_white);
+        field_text(88,251,_op.won ? _success[_op.kind] : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
+        strike_passage(_op.account,317,277);
+        strike_passage(_op.log,615,122);
         if (strike_button(88,795,280,"Continue")) {
             strike_current = undefined;
             alarm[1] = 1;
@@ -1712,7 +1942,7 @@ function strike_draw(_op) {
     var _line = _op.teams;
     if (!_op.started) {
         var _total = array_length(_op.pool);
-        field_text(88,219,"AVAILABLE ON THE SURFACE     /     " + string(array_length(_line)) + " of 3 selected     /     "
+        field_text(88,219,"AVAILABLE ON THE SURFACE     /     " + string(array_length(_line)) + " of 2 selected     /     "
             + string(max(0,_op.feat.strike_limit-obj_controller.turn)) + " turns to postpone",1350,_green);
         if (!_total) field_text(88,320,"No eligible Marines here. Postpone and land reinforcements, or abandon the objective.",1400,_red);
         for (var i = 0; i < 8; i++) {
@@ -1727,12 +1957,17 @@ function strike_draw(_op) {
                 + (is_struct(_t.preacher) ? "     Chaplain" : "") + (_t.scouts ? "     Scouts" : "");
             if (strike_button(88,264+i*50,1400,_desc,_pos >= 0)) {
                 if (_pos >= 0) array_delete(_line,_pos,1);
-                else if (array_length(_line) < 3) array_push(_line,_t);
+                else if (array_length(_line) < 2) array_push(_line,_t);
             }
         }
         if (_op.page > 0 && strike_button(88,675,160,"Previous")) _op.page--;
         if ((_op.page+1)*8 < _total && strike_button(270,675,160,"Next")) _op.page++;
-        if (array_length(_line) && strike_button(88,795,270,"Lead strike",true)) _op.started = true;
+        if (array_length(_line) && strike_button(88,795,270,"Lead strike",true)) {
+            _op.started = true;
+            strike_opening(_op);
+            _op.scene = "entry";
+            return;
+        }
         if (_total && strike_button(374,795,360,array_length(_line) ? "Delegate selected squads" : "Delegate selection and strike")) {
             strike_delegate(_op);
             strike_settle(_op);
