@@ -1283,7 +1283,7 @@ function strike_create(_star, _p, _feat) {
     if (_feat.f_type == eP_FEATURES.SYNAPSE_NEST) _kind = 5;
     if (_feat.f_type == eP_FEATURES.RELIC_VAULT) _kind = 6;
     var _op = {star:_star,p:_p,feat:_feat,kind:_kind,round:1,active:0,page:0,teams:[],started:false,
-        scene:"",opening:"",approach:"",scouted:false,screen:false,duel:"",deed:"",late_deed:false,loss:"",delegated:false,
+        scene:"",opening:"",approach:"",scouted:false,screen:false,cover_hit:false,duel:"",deed:"",late_deed:false,loss:"",delegated:false,
         finished:false,won:false,brief:"",intel:false,charges:0,log:"Select one or two squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
         links:[[1,2],[0,3],[0,4],[1,4,5],[2,3,5],[3,4]], guards:[0,3,2,5,3,5]};
     _op.commander = strike_commander(_feat);
@@ -1410,19 +1410,257 @@ function strike_approach(_op,_flank) {
     _op.scene = "";
 }
 
-function strike_encounter(_op,_t) {
-    var _fighter = strike_actor(_t);
-    var _second = strike_actor(_t,_fighter,true);
+// Title, situation, success and setback. The order matches the specialist roster.
+function strike_specialist_cards(_discipline) {
+    switch (_discipline) {
+        case 0: // Librarian
+            return [
+                ["Break the mind-lock", "{psyker} has trapped the squad in the memory of its worst defeat. Can you enter the memory and change its ending?", "He opened the door they had died defending. The enemy mind fled through it, and the real passage stood clear.", "The door opened onto his own death. He woke with blood in his eyes."],
+                ["Steal the last syllable", "{psyker} is speaking through the squad vox. A single syllable remains in the curse. Dare you give it another voice?", "He spoke the last syllable backwards. The curse tore into its author and the guard scattered.", "The final word burned itself into his tongue. His scream drowned the command channel."],
+                ["Follow the silver thread", "A thread of witchlight joins every sentry to {psyker}. Will you follow it into the enemy mind?", "He sent a vision of an empty hall down the thread. The sentries looked straight through the advancing Marines.", "The thread tightened around his thoughts. By the time he broke free, the enemy had found his position."],
+                ["Read the next heartbeat", "In every future but one, the first brother through the arch falls. Can you find the instant when the guns look away?", "He whispered a count of three. The squad crossed beneath a volley that arrived a heartbeat late.", "He mistook an echo for the signal. A shot grazed his helm before he could call a halt."],
+                ["Raise the kine shield", "The defenders have the doorway ranged. Can you hold a psychic shield long enough to carry the assault through?", "Rounds hung in the air like beads on a chain. He dropped the shield behind the last brother.", "The shield folded inwards. A splinter of his own ward cut through his gorget."]
+            ];
+        case 1: // Heavy weapon
+            return [
+                ["Pin the second rank", "Fresh ranks pour in behind the sentries. Can your {gun} keep their heads down while the squad advances?", "He swept the line with his {gun}. The second rank broke for cover, leaving the first to face the squad alone.", "The front rank parted. Return fire found him before he could shift the {gun}."],
+                ["Silence the high gallery", "A marksman above the gallery is taking the squad apart one shot at a time. Can the {gun} bring down the firing ledge?", "His {gun} struck the ledge at its root. The marksman vanished in a curtain of falling stone.", "The marksman had a second perch. A shot cracked his shoulder plate as he sighted the first."],
+                ["Cut the crossing", "Enemy reserves are crossing a narrow span. Will you expose the {gun} to cover the whole bridge?", "The {gun} turned the span into a killing ground. The reserves fell back beyond the far arch.", "The span shook under the bombardment. He lost his footing and took a hit across the ribs."],
+                ["Fire through the dust", "The enemy has kicked up a wall of dust. Can you aim the {gun} by the rhythm of their fire?", "He waited for the third flash. His {gun} answered it, and the fourth never came.", "A false flash drew his aim. The real gun opened up on his unguarded side."],
+                ["Hold the breach", "The squad needs ten seconds to cross the breach. Can you hold it alone with the {gun}?", "He planted his boots in the rubble and held the {gun} steady. At the tenth count there was nobody left standing in the gap.", "A glancing blow twisted the {gun} off line. The next shot drove him to a knee."]
+            ];
+        case 2: // Chaplain
+            return [
+                ["Answer the dead", "A broken vox repeats the last words of fallen brothers. Can you turn the recording into a battle hymn?", "He answered each voice by name. The squad thundered the responses and struck before the echoes faded.", "One voice spoke his childhood name. In that moment of doubt a blade found his side."],
+                ["Challenge the blasphemer", "The enemy guard has nailed a broken aquila to its shield. Will you demand its return in single combat?", "He broke the shield at the rim, felled its bearer and caught the aquila before it touched the ground.", "The aquila hid a second blade. It tore across his vambrace as he reached for the eagle."],
+                ["Speak the oath", "The advance has stalled under fire. Will you walk into the open and recite the oath the brothers swore at initiation?", "He took the first step alone. By the final vow the entire line was moving at his shoulder.", "The first shot shattered his vox grille. The oath ended in a rasp of static."],
+                ["Ring the iron bell", "A shell casing hangs from a chain above the passage. Can you use it to signal a charge through the jamming?", "He struck the casing three times. The brothers charged on the old training signal and swept the passage.", "The ringing gave away his position. A burst drove fragments of the casing into his armour."],
+                ["Judge the trophy bearer", "An enemy champion wears a chain of stolen purity seals. Will you meet the bearer before the watching ranks?", "He tore the chain free and pulled the champion onto his knee. The seals came home inside his breastplate.", "The chain wound around his wrist. Its bearer dragged him into a crushing blow."]
+            ];
+        case 3: // Techmarine
+            return [
+                ["Wake the sentry", "A forgotten Imperial sentry mount still tracks movement. Can you restore its recognition rites before it fires?", "The optic turned green. The mount traversed past the squad and opened fire on the guard.", "The mount recognised the enemy too late. A burst scored his chest before he severed the feed."],
+                ["Reverse the lift", "An ammunition lift rattles below the defenders. Can you reverse the drive while it is under load?", "He reversed two leads. The platform dropped out from under the firing line.", "The drive kicked back. A length of chain whipped across his helm."],
+                ["Blind the optics", "A bank of scavenged auspex lenses watches the entry. Can you feed it a false approach vector?", "He sent a column of phantom contacts up the far aisle. Half the guard turned to meet them.", "The lenses followed the signal back to his gauntlet. The first round punched through its casing."],
+                ["Stall the counterweight", "A blast door is dropping between the brothers. Can you catch its counterweight before the squad is split?", "He locked the gear train with a broken tooth. The squad slid under the door and took the sentries by surprise.", "The tooth sheared. He pulled his arm free with a crushed vambrace."],
+                ["Bleed the conduit", "An exposed pressure line runs beneath the barricade. Can you vent it under the enemy position?", "He opened the bypass. Scalding vapour rose behind the barricade and drove the defenders out.", "The relief valve ruptured at his feet. Steam burned through a split in his greave."]
+            ];
+        case 4: // Apothecary
+            return [
+                ["Read the poison", "The air inside the arch has turned sweet. Can you identify the toxin before the squad crosses?", "He isolated the compound and retuned the filters. The brothers emerged from the cloud at a run.", "The sample ate through the seal on his gauntlet. His hand went numb before he could purge it."],
+                ["Trace the blood trail", "A trail of blood leads away from the fighting, then doubles back. Can you tell where the ambush begins?", "He saw that the drops fell against the slope. The squad caught the ambushers laying their false trail.", "The last drop was still warm. A concealed sentry struck him from the blind side."],
+                ["Find the weak joint", "A towering guard shrugs off every hit. Will you close to study the flaw in its stride?", "He saw the left knee hesitate and called the shot. The guard toppled across the ranks behind it.", "The limp was a feint. A sudden kick cracked the plate over his sternum."],
+                ["Cross the spore cloud", "A ruptured canister is shedding luminous spores. Can you draw them away from the assault lane?", "He warmed a discarded sample flask and hurled it aside. The cloud followed the heat, exposing the sentries.", "The spores clung to the heat of his own armour. He burned them off at the cost of a scorched lung."],
+                ["Recover the gene-vial", "An old gene-vial lies beneath the boots of an enemy sentry. Can you reach it before the glass breaks?", "He slid beneath the sentry and swept its legs away. The vial was empty, but the path beyond lay open.", "The glass burst under his palm. He rolled clear with shards driven through his glove."]
+            ];
+        case 5: // Scout
+            return [
+                ["Follow the draught", "Cold air seeps through a solid wall. Can you find the hidden way around the defenders?", "He lifted a grille beneath the dust and emerged behind the watch post. The sentries never turned around.", "The shaft narrowed into a trap. He backed out beneath a shower of metal darts."],
+                ["Take the lookout", "A lone sentry signals the defenders with a polished shard. Can you reach the lookout unseen?", "He caught the shard as the lookout fell and flashed the signal for an empty road.", "The shard reflected his approach. A warning shot caught his thigh."],
+                ["Count the footsteps", "The sentries disappear behind a pillar on each circuit. Can you time the gap without a working chronometer?", "He counted their steps against his pulse. The squad passed the pillar between two footfalls.", "A second patrol was marching in step with the first. A blade caught him as he crossed."],
+                ["Turn the tripwire", "A near-invisible wire crosses the only dry route. Can you move the trigger to the enemy side?", "He laid the wire across the fallback path. The defenders tripped their own alarm and ran straight into the squad.", "The trigger was under tension at both ends. The blast threw him against the wall."],
+                ["Mark the decoy", "Two silhouettes command the same view of the breach. Can you pick out the living sentry?", "He watched the dust around their feet. One silhouette disturbed it, and one well-placed shot ended the watch.", "The decoy collapsed under his shot. The real sentry answered from the dark."]
+            ];
+        case 6: // Champion
+            return [
+                ["Bind the blade", "The enemy duellist offers an open throat and keeps one hand hidden. Will you bind the weapon before striking?", "He trapped the hidden blade under his arm and broke the duellist's neck with his free hand.", "A wrist spike slipped past his guard and scored his throat."],
+                ["Break the shield wall", "A shield bearer locks the line together. Can you force the centre to give way in single combat?", "He hooked the rim and stepped through the gap. The shield bearer fell and the wall folded around him.", "The shields closed on his arm. He tore free as a point slipped between his ribs."],
+                ["Fight in the dark", "The lights fail as a challenger enters reach. Can you fight by sound alone?", "He heard a heel scrape stone, turned inside the swing and struck once. When the lights returned his foe was down.", "The first noise was a thrown stone. The real attack split his brow."],
+                ["Claim the high step", "A sentry above the stair has the reach advantage. Will you give up your footing to close the distance?", "He dropped below the thrust, seized an ankle and sent the sentry tumbling down the steps.", "The sentry stamped down on his reaching hand and drove him back."],
+                ["Catch the second stroke", "The challenger strikes twice in the same rhythm. Will you let the first blow land on your armour?", "The first blow rang against his pauldron. He caught the second at the wrist and ended the duel.", "The first stroke split the pauldron. His arm failed him before the second arrived."]
+            ];
+        case 7: // Ancient
+            return [
+                ["Rally at the arch", "The vox is dead and the formation is drifting apart. Can you raise a rallying sign above the arch?", "He stood framed in the arch with one fist raised. The brothers saw him and struck together.", "Every enemy sight turned towards the arch. A shot took him across the collar."],
+                ["Recall the old drill", "The defenders are using a formation last seen in the Chapter archives. Can you remember how it was broken?", "He called the manoeuvre by its ancient name. The brothers wheeled inward and trapped the centre.", "The enemy had learned from the same defeat. The counterstroke caught him in the flank."],
+                ["Carry the colours", "The Chapter colours painted on a fallen shield are vanishing beneath the rubble. Will you raise it in the open?", "He lifted the shield high. The line rallied beneath the battered heraldry and surged forward.", "The shield crumbled in his hands. Fragments punched through his elbow seal."],
+                ["Name the fallen", "The enemy broadcasts a roll of the Chapter's dead. Will you answer with their battle honours?", "He recited the victories in order. The squad took up the final name as a cry of attack.", "The transmission cut to a scream. A shot struck his helm while he fought to regain the channel."],
+                ["Stand on the line", "An old boundary stone bears the Chapter sigil. Will you plant yourself there and dare the guard to cross?", "He traced the sigil with his boot and held the line until the enemy broke around him.", "The stone shattered in the opening salvo. A jagged fragment pierced his knee."]
+            ];
+        case 8: // Assault
+            return [
+                ["Leap the barricade", "The defenders are braced for a charge through the gap. Can you clear the barricade instead?", "He vaulted the wall and landed shoulder first in the front rank. The gap opened behind him.", "A hooked spar caught his greave. He hit the stones hard and rolled under fire."],
+                ["Rush the reload", "The nearest weapon has fallen silent for a reload. Can you reach its crew in time?", "He crossed the distance before the feed snapped shut. The crew abandoned the weapon and ran.", "The crew had a second weapon ready. Its muzzle flash filled his visor."],
+                ["Cut off the runner", "A messenger is racing towards the reserve line. Can you intercept the runner before the alarm spreads?", "He took the shorter route through the rubble and caught the runner a stride from safety.", "The runner drew him past a concealed guard. A glancing blow opened his side."],
+                ["Drive the wedge", "Two enemy files are closing around the approach. Can you strike the hinge before they meet?", "He hit the inner file at a sprint. The two lines collided and the squad passed through the confusion.", "The files parted deliberately. A waiting spear punched through his thigh plate."],
+                ["Drop from the gantry", "A rusted gantry hangs above the enemy rear. Will you trust it long enough to make the drop?", "He jumped as the gantry gave way. The crashing metal covered his landing behind the guard.", "The gantry twisted under him. He landed on his shoulder in a shower of rivets."]
+            ];
+        case 9: // Breacher
+            return [
+                ["Brace the lintel", "The arch is coming down over the squad. Can you hold it long enough to get everyone through?", "He locked his armour at the knees. The last brother cleared the arch before he let it fall across the pursuit.", "The lintel shifted sideways and drove a splinter through his neck seal."],
+                ["Walk the firing lane", "Every weapon covers the same narrow lane. Will you trust your armour and take the first steps?", "Sparks chased him down the lane. As the enemy concentrated on his advance the squad broke through beside him.", "A shot found the seam behind his knee. He crawled back under the barrage."],
+                ["Shoulder the gate", "The defenders have wedged the gate shut with a length of rail. Can you drive it back into their ranks?", "He hit the gate low. The rail tore free and swept the sentries from their feet.", "The rail held. The impact buckled the servos around his shoulder."],
+                ["Anchor the crossing", "A fractured floor tips under every step. Can you pin the loose slab with the weight of your armour?", "He planted a boot on the high edge. The squad crossed at speed and caught the guard looking down.", "The slab rolled beneath him. Its edge crushed the armour around his ankle."],
+                ["Turn the gun shield", "A wrecked gun shield blocks the approach. Can you wrench it free and push it ahead of the squad?", "He tore the shield off its mounting. Behind its cover the brothers advanced to point-blank range.", "The mounting snapped back like a spring. A bolt of metal punched into his chest plate."]
+            ];
+    }
+    return [];
+}
+
+// Roll the scene once per discipline. Browsing the roster must never reroll it.
+// Fixed for the life of this strike site, including failed assaults.
+function strike_opponent(_op) {
+    var _ranks = [];
+    switch (_op.kind) {
+        case 0: _ranks = [["Neophyte Hybrid",false], ["Acolyte Hybrid",false], ["Aberrant",false], ["Purestrain Genestealer",false], ["Magus",true], ["Patriarch",true]]; break;
+        case 1: _ranks = [["Ork Boy",false], ["Burna Boy",false], ["Nob",false], ["Weirdboy",true], ["Meganob",false], ["Warboss",false]]; break;
+        case 2: _ranks = [["Traitor Militia Champion",false], ["Bloodletter",false], ["Possessed Marine",false], ["Chaos Terminator",false], ["Chaos Sorcerer",true], ["Daemon Prince",true]]; break;
+        case 3: _ranks = [["Necron Warrior",false], ["Immortal",false], ["Deathmark",false], ["Lychguard",false], ["Skorpekh Destroyer",false], ["Overlord",false]]; break;
+        case 4: _ranks = [["Fire Warrior",false], ["Pathfinder",false], ["Stealth Shas'ui",false], ["Crisis Shas'vre",false], ["Broadside Shas'vre",false], ["Coldstar Commander",false]]; break;
+        case 5: _ranks = [["Tyranid Warrior",false], ["Tyranid Prime",false], ["Broodlord",true], ["Zoanthrope",true], ["Carnifex",false], ["Hive Tyrant",true]]; break;
+        case 6: _ranks = [["Cult Enforcer",false], ["Renegade Ogryn",false], ["Dark Apostle",false], ["Warp Witch",true], ["Obliterator",false], ["Chaos Lord",false]]; break;
+    }
+    var _site = _op.feat;
+    if (!struct_exists(_site,"challenge_index")) _site.challenge_index = irandom(array_length(_ranks)-1);
+    var _idx = _site.challenge_index;
+    var _rank = _ranks[_idx];
+    return {title:_rank[0], psychic:_rank[1], tier:_idx+1, rating:35+9*_idx};
+}
+
+function strike_test(_op,_t,_m,_stat,_value,_gear) {
+    var _mod = round(_gear + (_t.bond-1)*50 - 20*(1-_m.hp/_m.maxhp) - 4*min(3,_op.commander.escapes));
+    var _base = round(_value);
+    return {stat:_stat, ability:_base, adjustment:_mod, odds:clamp(50+_base+_mod-_op.enemy.rating,5,95)};
+}
+
+function strike_test_text(_op,_e) {
+    var _c = _e.check;
+    return _c.stat + " " + string(_c.ability) + " vs " + _op.enemy.title
+        + " (tier " + string(_op.enemy.tier) + ", " + string(_op.enemy.rating) + ")  /  Mod "
+        + (_c.adjustment >= 0 ? "+" : "") + string(_c.adjustment) + "  /  Target " + string(_e.odds);
+}
+
+function strike_specialists(_op,_t) {
+    var _tests = ["Wisdom","BS","Piety","Technology","Intelligence","DEX","WS","Charisma","DEX","CON"];
+    var _picks = array_create(10,undefined);
+    for (var i = 0; i < array_length(_t.members); i++) {
+        var _m = _t.members[i];
+        if (_m.hp <= 0) continue;
+        var _u = _m.unit;
+        var _gun = "";
+        var _slots = [_u.weapon_one(),_u.weapon_two()];
+        for (var j = 0; j < 2; j++) {
+            var _w = _slots[j];
+            if (array_contains(global.weapon_list_ranged_heavy,_w)
+                || array_contains(global.weapon_list_ranged_heavy_veteran,_w)
+                || array_contains(global.weapon_list_ranged_heavy_terminator,_w)) {
+                _gun = _w;
+                break;
+            }
+        }
+        var _eligible = [
+            _u.has_role(eROLE.LIBRARIAN) || _u.has_role(eROLE.CHIEFLIBRARIAN) || _u.has_role(eROLE.CODICIERY) || _u.has_role(eROLE.LEXICANUM),
+            _gun != "",
+            _u.has_role(eROLE.CHAPLAIN) || _u.has_role(eROLE.MASTERCHAPLAIN),
+            _u.has_role(eROLE.TECHMARINE) || _u.has_role(eROLE.FORGEMASTER),
+            _u.has_role(eROLE.APOTHECARY) || _u.has_role(eROLE.MASTERAPOTHECARY),
+            _u.has_role(eROLE.SCOUT),
+            _u.has_role(eROLE.CHAMPION) || _u.has_role(eROLE.HONOURGUARD),
+            _u.has_role(eROLE.ANCIENT),
+            _u.has_role(eROLE.ASSAULT),
+            _u.has_role(eROLE.TERMINATOR) || _u.has_role(eROLE.DREADNOUGHT)
+        ];
+        var _skills = [_u.wisdom,_u.ballistic_skill,_u.piety,_u.technology,
+            _u.intelligence,_u.dexterity,_u.weapon_skill,_u.charisma,_u.dexterity,_u.constitution];
+        for (var k = 0; k < 10; k++) {
+            if (!_eligible[k]) continue;
+            var _check = strike_test(_op,_t,_m,_tests[k],_skills[k],k == 0 ? min(15,_u.psionic) : 0);
+            if (!is_struct(_picks[k]) || _check.odds > _picks[k].odds) {
+                _picks[k] = {fighter:_m,check:_check,odds:_check.odds,weapon:k == 1 ? _gun : ""};
+            }
+        }
+    }
+    var _roles = ["Librarian","Heavy weapon","Chaplain","Techmarine","Apothecary","Scout","Champion","Ancient","Assault","Breacher"];
+
+    for (var k = 0; k < 10; k++) {
+        var _pick = _picks[k];
+        if (!is_struct(_pick)) continue;
+        var _cards = strike_specialist_cards(k);
+        var _slot = k == 0 ? (_op.enemy.psychic ? irandom(2) : 3 + irandom(1)) : irandom(4);
+        var _card = _cards[_slot];
+        var _lines = [];
+        for (var j = 0; j < 4; j++) {
+            var _line = string_replace_all(_card[j],"{gun}",_pick.weapon);
+            array_push(_lines,string_replace_all(_line,"{psyker}",(_slot == 2 ? "the " : "The ") + _op.enemy.title));
+        }
+        var _defend = k == 1 || k == 2 || k == 4 || k == 7 || k == 9;
+        var _bonus = k == 3 || k == 5 || k == 8;
+        var _e = {team:_t, fighter:_pick.fighter, second:strike_actor(_t,_pick.fighter,true),
+            odds:_pick.odds, weapon:_pick.weapon, hero:_pick.fighter.unit.name_role(false),
+            foe:_op.encounter.foe, task:_op.encounter.task, discipline:k, role_name:_roles[k],
+            check:_pick.check, card:_lines, protect:_defend, extra_ap:_bonus,
+            cut:_defend ? 3 : (_bonus ? 4 : 5)};
+        array_push(_op.options,_e);
+    }
+}
+
+function strike_select_challenge(_op,_index) {
+    _op.option_index = (_index + array_length(_op.options)) mod array_length(_op.options);
+    _op.encounter = _op.options[_op.option_index];
+}
+
+function strike_captain_challenge(_op) {
+    var _best = -1;
+    var _threshold = _op.feat.strike_policy == 1 ? 80 : 60;
+    for (var i = 0; i < array_length(_op.options); i++) {
+        var _e = _op.options[i];
+        if (_e.odds < _threshold || _e.fighter.hp <= _e.fighter.maxhp/2) continue;
+        if (_best < 0 || _e.odds > _op.options[_best].odds) _best = i;
+    }
+    strike_select_challenge(_op,max(0,_best));
+    strike_answer(_op,_best >= 0);
+}
+
+function strike_specialist_result(_op,_e,_roll) {
+    var _success = _roll <= _e.odds;
+    var _story = _e.hero + " / " + _e.card[0] + ". ";
+    var _prompt = _e.card[1];
+    _story += string_copy(_prompt,1,string_pos(".",_prompt)) + " ";
+    _story += (_success ? _e.card[2] : _e.card[3]);
+    if (_success) {
+        if (is_struct(_e.second)) {
+            _story += " Meanwhile, " + _e.second.unit.name_role(false) + " " + _e.task + ".";
+            if (_op.kind == 2) _op.charges = 1;
+        }
+        if (_e.protect) _op.cover_hit = true;
+        if (_e.extra_ap) _e.team.ap++;
+    } else {
+        var _m = _e.fighter;
+        _m.hp = max(1,_m.hp-ceil(_m.maxhp*0.25));
+        if (_e.discipline == 0) _m.backlash = true;
+        strike_refresh(_e.team);
+    }
+    return _story;
+}
+
+function strike_melee_choice(_op,_t,_fighter,_task) {
     var _u = _fighter.unit;
-    var _foes = ["a hulking Purestrain","a scarred Nob","a traitor champion","a Lychguard","a battlesuit pilot","a Tyrant Guard","a champion of the Dark Gods"];
-    var _tasks = ["marked the brood chamber","cleared a path to the command bunker","set the first charge beneath the arch","traced the lock circuits","found the cipher terminal","marked the Tyrant's exposed flank","located the Chapter seal"];
     var _weapon = "";
     if (_u.get_weapon_one_data("melee_hands") > 0) _weapon = _u.weapon_one();
     else if (_u.get_weapon_two_data("melee_hands") > 0) _weapon = _u.weapon_two();
-    var _odds = round(clamp(30 + _u.weapon_skill * 0.6 + (_weapon != "" ? 8 : 0)
-        + (_t.bond-1)*50 - 20*(1-_fighter.hp/_fighter.maxhp) - 4*min(3,_op.commander.escapes),25,90));
-    _op.encounter = {team:_t, fighter:_fighter, second:_second, odds:_odds, weapon:_weapon,
-        hero:_u.name_role(false), foe:_foes[_op.kind], task:_tasks[_op.kind]};
+    var _check = strike_test(_op,_t,_fighter,"WS",_u.weapon_skill,_weapon != "" ? 8 : 0);
+    return {team:_t, fighter:_fighter, second:strike_actor(_t,_fighter,true), odds:_check.odds, weapon:_weapon,
+        hero:_u.name_role(false), foe:"the " + _op.enemy.title, task:_task, discipline:-1, check:_check};
+}
+
+function strike_encounter(_op,_t) {
+    _op.enemy = strike_opponent(_op);
+    var _tasks = ["marked the brood chamber","cleared a path to the command bunker","set the first charge beneath the arch","traced the lock circuits","found the cipher terminal","marked the Tyrant's exposed flank","located the Chapter seal"];
+    var _fighter = strike_actor(_t);
+    var _u = _fighter.unit;
+    _op.encounter = strike_melee_choice(_op,_t,_fighter,_tasks[_op.kind]);
+    _op.options = [_op.encounter];
+    strike_specialists(_op,_t);
+    var _seen = [_fighter];
+    var _count = array_length(_op.options);
+    for (var i = 1; i < _count; i++) {
+        var _specialist = _op.options[i].fighter;
+        if (array_contains(_seen,_specialist)) continue;
+        array_push(_seen,_specialist);
+        array_push(_op.options,strike_melee_choice(_op,_t,_specialist,_tasks[_op.kind]));
+    }
+    var _leader = _u.has_role(eROLE.SERGEANT) || _u.has_role(eROLE.VETERANSERGEANT);
+    strike_select_challenge(_op,(!_leader && array_length(_op.options) > 1) ? 1 : 0);
     _op.scene = "challenge";
 }
 
@@ -1436,27 +1674,34 @@ function strike_answer(_op,_duel) {
     _op.roll_text = "";
     if (_duel) {
         var _roll = irandom(99)+1;
-        _op.roll_text = "Weapon skill test     /     " + string(_roll) + " rolled     /     " + string(_e.odds) + " or less needed";
-        _story = _hero + " met " + _foe + " in single combat. ";
-        if (_roll <= _e.odds) {
-            _cut = 4;
-            if (is_struct(_e.second)) {
-                _story += "While they fought, " + _e.second.unit.name_role(false);
-                if (_e.team.alive > 2) _story += " took command of the remaining brothers and";
-                _story += " " + _e.task + ". ";
-                if (_op.kind == 2) _op.charges = 1;
-            }
-            if (_op.kind == 2 && (_e.weapon == "Chainsword" || _e.weapon == "Chain Sword")) {
-                _story += "More traitors poured through the gate. " + _hero + " raised the champion's head, his chainsword still spitting gore. \"Who stands next?\"";
-            } else if (_e.weapon != "") {
-                _story += "A feint drew the guard high. " + _hero + " drove his " + _e.weapon + " into the opening and the foe fell.";
-            } else _story += _hero + " slipped inside the guard and crushed his foe against the wall.";
+        _op.roll_text = strike_test_text(_op,_e) + "  /  d100 " + string(_roll) + (_roll <= _e.odds ? " passed" : " failed");
+        if (_e.discipline >= 0) {
+            _cut = _roll <= _e.odds ? _e.cut : 0;
+            _story = strike_specialist_result(_op,_e,_roll);
         } else {
-            _cut = 0;
-            var _m = _e.fighter;
-            _m.hp = max(1,_m.hp-ceil(_m.maxhp*0.35));
-            strike_refresh(_e.team);
-            _story += "A blow split his breastplate. He staggered back, wounded, and the enemy closed the gap.";
+            _story = _hero + " met " + _foe + " in single combat. ";
+            if (_roll <= _e.odds) {
+                _cut = 4;
+                if (is_struct(_e.second)) {
+                    _story += "While they fought, " + _e.second.unit.name_role(false);
+                    if (_e.team.alive > 2) _story += " took command of the remaining brothers and";
+                    _story += " " + _e.task + ". ";
+                    if (_op.kind == 2) _op.charges = 1;
+                }
+                if (_op.kind < 2 || _op.kind == 5) {
+                    _story += _hero + " struck through the guard and forced " + _foe + " back into the press.";
+                } else if (_op.kind == 2 && _op.enemy.tier == 1 && (_e.weapon == "Chainsword" || _e.weapon == "Chain Sword")) {
+                    _story += "More traitors poured through the gate. " + _hero + " raised the champion's head, his chainsword still spitting gore. \"Who stands next?\"";
+                } else if (_e.weapon != "") {
+                    _story += "A feint drew the guard high. " + _hero + " drove his " + _e.weapon + " into the opening and the foe fell.";
+                } else _story += _hero + " slipped inside the guard and crushed his foe against the wall.";
+            } else {
+                _cut = 0;
+                var _m = _e.fighter;
+                _m.hp = max(1,_m.hp-ceil(_m.maxhp*0.35));
+                strike_refresh(_e.team);
+                _story += "A blow split his breastplate. He staggered back, wounded, and the enemy closed the gap.";
+            }
         }
     } else {
         _story = _hero + " refused to be drawn out by " + _foe + ". ";
@@ -1469,6 +1714,11 @@ function strike_answer(_op,_duel) {
     _op.duel = _story;
     _op.effect = _op.zones[5] + " defenders reduced by " + string(_before-_op.guards[5]) + ".";
     if (_op.kind == 2 && _op.charges == 1) _op.effect += " First charge armed.";
+    if (_duel && _e.discipline >= 0) {
+        if (_cut > 0 && _e.protect) _op.effect += " Next ordinary hit blocked.";
+        if (_cut > 0 && _e.extra_ap) _op.effect += " Squad gains one action.";
+        if (_cut == 0 && _e.discipline == 0) _op.effect += " Psychic backlash (+2 corruption before wards).";
+    }
     _op.log = _op.effect;
     _op.scene = "result";
 }
@@ -1489,7 +1739,10 @@ function strike_chronicle(_op) {
     var _story = _op.opening;
     if (_op.approach != "") _story += " " + _op.approach;
     if (_op.deed != "" && !_op.late_deed) _story += " " + _op.deed;
-    if (_op.duel != "") _story += " " + _op.duel;
+    if (_op.duel != "") {
+        _story += " " + _op.duel;
+        if (_op.roll_text != "") _story += " [" + _op.roll_text + "]";
+    }
     if (_op.late_deed) _story += " " + _op.deed;
     if (_op.won) {
         var _ends = ["The brood fell silent as the last shot echoed down the tunnels.",
@@ -1507,6 +1760,11 @@ function strike_chronicle(_op) {
 }
 
 function strike_hit(_op, _t, _risk) {
+    if (_op.cover_hit) {
+        _op.cover_hit = false;
+        _op.log = "The specialist bought the squad a moment of safety.";
+        return;
+    }
     if (_op.screen) {
         _op.screen = false;
         _op.log = "The rearguard intercepted the attack.";
@@ -1535,7 +1793,7 @@ function strike_action(_op,_t,_act,_to) {
         if (_to == 5 && _op.duel == "" && (_op.started || _op.delegated)) {
             strike_encounter(_op,_t);
             if (_op.delegated) {
-                strike_answer(_op,_op.encounter.odds >= (_op.feat.strike_policy == 1 ? 80 : 60) && _op.encounter.fighter.hp > _op.encounter.fighter.maxhp/2);
+                strike_captain_challenge(_op);
                 _op.scene = "";
             }
         }
@@ -1742,6 +2000,7 @@ function strike_settle(_op) {
                 specialist_wound(_u);
                 _wounds++;
             }
+            if (struct_exists(_m,"backlash") && _m.backlash) _u.edit_corruption(2);
             if (_t.exposure_turns > 0) _u.edit_corruption(_t.exposure_turns);
             if (_t.fought) _u.add_exp(_op.won ? 3 : 1);
         }
@@ -1889,15 +2148,28 @@ function strike_scene_draw(_op) {
         else if (strike_button(580,795,470,"Close ranks")) strike_approach(_op,false);
     } else if (_op.scene == "challenge") {
         var _e = _op.encounter;
-        field_text(112,264,"II     /     " + _op.zones[5] + "     /     ROUND " + string(_op.round),1200,_gold,1.4);
-        strike_passage("At the " + _op.zones[5] + ", " + _e.foe + " steps into the path of " + _e.team.title + ". " + _e.hero + " moves to meet the challenge.",326,106);
+        var _spec = _e.discipline >= 0;
+        var _title = _spec ? _e.role_name + "   /   " + _e.card[0] : "Single combat";
+        field_text(112,264,"II   /   " + _op.zones[5] + "   /   " + _title,1300,_gold,1.4);
+        field_text(112,315,_e.hero + "     /     " + _e.team.title + (_e.weapon == "" ? "" : "     /     " + _e.weapon),1320,_gold);
+        var _prompt = _spec ? _e.card[1] : "At the " + _op.zones[5] + ", " + _e.foe + " steps into the squad's path. Will you meet the challenge?";
+        strike_passage(_prompt,362,90);
         var _support = is_struct(_e.second) ? _e.second.unit.name_role(false) + " can take command of the objective." : "He stands alone.";
-        strike_passage(_support,447,76);
+        strike_passage(_support,456,58);
         var _benefit = _op.kind == 2 && is_struct(_e.second) ? " and arm one charge" : "";
-        field_text(112,559,"Single combat     /     " + string(_e.odds) + "% to break up to four guards" + _benefit + ". Failure costs the duellist up to 35% of maximum health.",1330,_gold);
-        field_text(112,610,"Hold formation     /     Drive back one guard without risking a duel. Commanders must still be slain in battle.",1320,_gold);
-        if (_e.weapon != "") field_text(112,663,"Weapon     /     " + _e.weapon,1280,c_white);
-        if (strike_button(88,795,470,"Accept the challenge")) strike_answer(_op,true);
+        if (_spec && _e.protect) _benefit += " and block the next ordinary hit";
+        if (_spec && _e.extra_ap) _benefit += " and gain one action";
+        field_text(112,501,strike_test_text(_op,_e),1320,c_white);
+        field_text(112,538,string(_e.odds) + "% to break up to " + string(_spec ? _e.cut : 4) + " guards" + _benefit + ".",1320,_gold);
+        var _risk = _spec ? "25%" : "35%";
+        field_text(112,579,"Failure costs up to " + _risk + " of maximum health." + (_e.discipline == 0 ? " Psychic backlash adds 2 corruption before wards." : ""),1320,c_white);
+        field_text(112,625,"Hold formation to drive back one guard without a test. Commanders must still be slain in battle.",1320,_gold);
+        if (array_length(_op.options) > 1) {
+            field_text(112,680,"Approach " + string(_op.option_index+1) + " of " + string(array_length(_op.options)) + "     /     Choose a brother from the squad at the objective.",1300,c_white);
+            if (strike_button(1080,795,190,"Previous")) strike_select_challenge(_op,_op.option_index-1);
+            else if (strike_button(1290,795,198,"Next brother")) strike_select_challenge(_op,_op.option_index+1);
+        }
+        if (strike_button(88,795,470,_spec ? _e.card[0] : "Accept the challenge")) strike_answer(_op,true);
         else if (strike_button(580,795,470,"Hold formation")) strike_answer(_op,false);
     } else {
         field_text(112,264,"II     /     " + _op.zones[5],1200,_gold,1.4);
