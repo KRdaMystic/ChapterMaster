@@ -3899,18 +3899,18 @@ global.weapon_visual_data = {
         base: {
             weapon_data: {
                 display_type: "melee_onehand",
-                hand_type: 3,
-                arm_type: 3,
+                hand_type: 2,
+                outward_grip: 39,
                 single_left_right_profile: true,
             },
         },
         variants: [
             // Frames are separate patterns. Both hands use the same artwork, mirrored at draw time.
-            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:0, grip_shift:-4, ui_ymod:-55}},
-            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:1, grip_shift:-15, ui_ymod:-55}},
-            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:2, grip_shift:-15, ui_ymod:-55}},
-            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:3, grip_shift:-14, ui_ymod:-55}},
-            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:4, grip_shift:-14, ui_ymod:-55}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:0, grip_shift:0, ui_ymod:-51}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:1, grip_shift:-11, ui_ymod:-50}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:2, grip_shift:-10, ui_ymod:-50}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:3, grip_shift:-10, ui_ymod:-50}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:4, grip_shift:-11, ui_ymod:-50}},
         ],
     },
     "Deathwatch Sniper Rifle": {

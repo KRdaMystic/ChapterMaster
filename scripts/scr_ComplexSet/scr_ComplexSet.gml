@@ -1531,6 +1531,13 @@ function ComplexSet(_unit) constructor {
         if (struct_exists(weapon,"pattern_frame")) choice_lock = weapon.pattern_frame;
         var _shift = struct_exists(weapon,"grip_shift") ? weapon.grip_shift : 0;
         var _dx = weapon.ui_xmod + (position == "left_weapon" ? -_shift : _shift);
+        var _mirror = struct_exists(weapon, "flip_x") && weapon.flip_x;
+        if (struct_exists(weapon,"outward_grip")) {
+            // Reverse the profile about the shaft rather than the canvas midpoint.
+            var _pivot = sprite_get_width(weapon.sprite) - 1 - 2 * weapon.outward_grip + _shift;
+            _mirror = position == "right_weapon";
+            _dx = weapon.ui_xmod + (_mirror ? -_pivot : _pivot);
+        }
         x_surface_offset += _dx;
         y_surface_offset += weapon.ui_ymod;
 
@@ -1543,7 +1550,7 @@ function ComplexSet(_unit) constructor {
         if (struct_exists(self, position)) {
             var _component_data = self[$ position];
             if (is_struct(_component_data)) {
-                _component_data.flip_x = struct_exists(weapon, "flip_x") && weapon.flip_x;
+                _component_data.flip_x = _mirror;
             }
         }
 
