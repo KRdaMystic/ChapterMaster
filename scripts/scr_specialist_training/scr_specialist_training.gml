@@ -355,7 +355,10 @@ function techmarine_training() {
                 _unit.religion = "cult_mechanicus";
                 if (obj_controller.faction_status[eFACTION.MECHANICUS] != "War") {
                     _unit.add_trait("mars_trained");
-                    _unit.alter_equipment(_tech_role, false, true);
+                    // Mars supplies the axe. Keep the Chapter-trained role template unchanged.
+                    var _mars_kit = variable_clone(_tech_role);
+                    _mars_kit.wep1 = "Omnissian Axe";
+                    _unit.alter_equipment(_mars_kit, false, true);
                     scr_alert("green", "recruitment", $"{_unit.name()} returns from Mars, a {_unit.role()}.", 0, 0);
                 } else {
                     _unit.add_trait("chapter_trained_tech");

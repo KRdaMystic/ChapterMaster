@@ -1933,7 +1933,7 @@ function scr_initialize_custom() {
 
     // Techmarines in the armoury
     repeat (techmarines) {
-        add_unit_to_company("marine", _company_i, eROLE.TECHMARINE, "default", choose_weighted(global.weapon_list_weighted_ranged_pistols));
+        add_unit_to_company("marine", _company_i, eROLE.TECHMARINE, "Omnissian Axe", choose_weighted(global.weapon_list_weighted_ranged_pistols));
     }
 
     // Librarians in the librarium
@@ -2383,6 +2383,7 @@ function scr_initialize_custom() {
                     break;
                 case "techmarines":
                     _erole = eROLE.TECHMARINE;
+                    _wep1 = "Omnissian Axe";
                     if (_coy.coy == 1) {
                         if (_coy.terminators > 0) {
                             _armour = scr_has_adv("Crafters") ? "Tartaros" : "Terminator Armour";
