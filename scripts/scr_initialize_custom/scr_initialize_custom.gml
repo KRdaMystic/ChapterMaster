@@ -2540,45 +2540,8 @@ function scr_initialize_custom() {
                         _vehicle_i++;
                     }
                 } else {
-                    var _unit = add_unit_to_company(_unit_type, _coy.coy, _erole, _wep1, _wep2, _gear, _mobi, _armour);
+                    add_unit_to_company(_unit_type, _coy.coy, _erole, _wep1, _wep2, _gear, _mobi, _armour);
                 }
-            }
-            if (!_is_vehicle && _role == "captains") {
-                var _cap_gen_name = global.name_generator.ChapterMemberNameGeneration();
-                var _new_name = "";
-                switch (_coy.coy) {
-                    case 1:
-                        _new_name = honor_captain_name != "" ? honor_captain_name : _cap_gen_name;
-                        break;
-                    case 2:
-                        _new_name = watch_master_name != "" ? watch_master_name : _cap_gen_name;
-                        break;
-                    case 3:
-                        _new_name = arsenal_master_name != "" ? arsenal_master_name : _cap_gen_name;
-                        break;
-                    case 4:
-                        _new_name = lord_admiral_name != "" ? lord_admiral_name : _cap_gen_name;
-                        break;
-                    case 5:
-                        _new_name = march_master_name != "" ? march_master_name : _cap_gen_name;
-                        break;
-                    case 6:
-                        _new_name = rites_master_name != "" ? rites_master_name : _cap_gen_name;
-                        break;
-                    case 7:
-                        _new_name = chief_victualler_name != "" ? chief_victualler_name : _cap_gen_name;
-                        break;
-                    case 8:
-                        _new_name = lord_executioner_name != "" ? lord_executioner_name : _cap_gen_name;
-                        break;
-                    case 9:
-                        _new_name = relic_master_name != "" ? relic_master_name : _cap_gen_name;
-                        break;
-                    case 10:
-                        _new_name = recruiter_name != "" ? recruiter_name : _cap_gen_name;
-                        break;
-                }
-                _unit.set_name(_new_name);
             }
         }
     }
@@ -2774,10 +2737,23 @@ function add_unit_to_company(ttrpg_name, company, role_id, wep1 = "default", wep
     obj_ini.TTRPG[company][_slot] = spawn_unit;
     spawn_unit.unit_race = 1;
     spawn_unit.location_string = obj_ini.home_name;
+    // update_role publishes the Captain's current name to the company offices.
+    // Resolve the chapter's choice first, while the creation data is intact.
+    if (role_id == eROLE.CAPTAIN) {
+        var _captain_names = ["", honor_captain_name, watch_master_name, arsenal_master_name,
+            lord_admiral_name, march_master_name, rites_master_name, chief_victualler_name,
+            lord_executioner_name, relic_master_name, recruiter_name];
+        if (company > 0 && company < array_length(_captain_names)) {
+            var _chosen = _captain_names[company];
+            if (is_string(_chosen) && string_trim(_chosen) != "") spawn_unit.set_name(_chosen);
+        }
+    }
     if (spawn_unit.name() == "") {
         spawn_unit.set_name(global.name_generator.ChapterMemberNameGeneration());
     }
 
+    // First Company has no corresponding office update in update_role.
+    if (role_id == eROLE.CAPTAIN && company == 1) honor_captain_name = spawn_unit.name();
     var _r_data = variable_clone(obj_ini.player_role_data[role_id]);
     spawn_unit.update_role(_r_data.role);
     var _equip = [
