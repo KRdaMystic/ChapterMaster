@@ -584,6 +584,31 @@ function draw_sprite_and_unit_equip_data() {
 
             _wep2.update({x1: x_left, y1: yy + 254}).draw();
 
+            var _portrait = obj_controller.unit_manage_image;
+            if (_allow_alternative_views && is_struct(_portrait) && struct_exists(_portrait,"weapon_patterns")) {
+                var _patterns = _portrait.weapon_patterns;
+                for (var i = 0; i < array_length(_patterns); i++) {
+                    var _pattern = _patterns[i];
+                    if (_pattern.count < 2) continue;
+                    var _px = xx + 215;
+                    var _py = yy + 201 + 50*i;
+                    var _prev = draw_unit_buttons([_px,_py,_px+21,_py+24],"<",[1,1],#50a076);
+                    var _next = draw_unit_buttons([_px+66,_py,_px+87,_py+24],">",[1,1],#50a076);
+                    draw_set_halign(fa_center);
+                    draw_set_color(c_white);
+                    draw_text(_px+44,_py+3,string(_pattern.selected+1)+"/"+string(_pattern.count));
+                    draw_set_halign(fa_left);
+                    if (!_no_other_instances || text_bar) continue;
+                    var _delta = point_and_click(_prev) ? -1 : (point_and_click(_next) ? 1 : 0);
+                    if (_delta != 0) {
+                        weapon_pattern_cycle(selected_unit,i,_pattern.count,_pattern.selected,_delta);
+                        _portrait.destroy_image();
+                        obj_controller.unit_manage_image = selected_unit.draw_unit_image();
+                        break;
+                    }
+                }
+            }
+
             // Stats
             // Bionics trackers
             unit_manage_constants.bionics.update({x1: x_left + 84, y1: yy + 63}).draw();

@@ -100,6 +100,22 @@ function sprite_get_uvs_transformed(_spr1, _subimg1, _spr2, _subimg2) {
     ];
 }
 
+// A pattern belongs to a Marine, hand and weapon. Preserve the existing arm seed
+// for uncustomised loadouts and resolve only among the eligible visual options.
+function weapon_pattern_index(_unit,_hand,_weapon,_count,_seed) {
+    if (_count < 2) return 0;
+    var _choice = _unit.get_body_data("pattern_" + _weapon,_hand);
+    if (!is_real(_choice) || is_bool(_choice) || _choice < 1) _choice = _seed + 1;
+    return max(0,floor(_choice)-1) % _count;
+}
+
+function weapon_pattern_cycle(_unit,_slot,_count,_index,_delta) {
+    if (_count < 2) return;
+    var _weapon = _slot == 0 ? _unit.weapon_one() : _unit.weapon_two();
+    var _hand = _slot == 0 ? "right_arm" : "left_arm";
+    _unit.alter_body(_hand,"pattern_" + _weapon,1 + ((_index + _delta + _count) % _count));
+}
+
 /// @param {Struct.TTRPG_stats} _unit
 function ComplexSet(_unit) constructor {
     overides = {};
@@ -114,6 +130,8 @@ function ComplexSet(_unit) constructor {
     _has_exceptions = false;
     exceptions = [];
 
+    pattern_counts = [0,0];
+    pattern_indices = [0,0];
     left_arm_data = [];
 
     right_arm_data = [];
@@ -1510,7 +1528,10 @@ function ComplexSet(_unit) constructor {
     /// @param {Struct} texture_draws
     static draw_weapon = function(weapon, position, choice_lock = -1, texture_draws = undefined) {
         texture_draws ??= {};
-        x_surface_offset += weapon.ui_xmod;
+        if (struct_exists(weapon,"pattern_frame")) choice_lock = weapon.pattern_frame;
+        var _shift = struct_exists(weapon,"grip_shift") ? weapon.grip_shift : 0;
+        var _dx = weapon.ui_xmod + (position == "left_weapon" ? -_shift : _shift);
+        x_surface_offset += _dx;
         y_surface_offset += weapon.ui_ymod;
 
         var _subs = struct_exists(weapon, "subcomponents") ? weapon.subcomponents : "none";
@@ -1528,7 +1549,7 @@ function ComplexSet(_unit) constructor {
 
         draw_component(position, texture_draws, choice_lock);
 
-        x_surface_offset -= weapon.ui_xmod;
+        x_surface_offset -= _dx;
         y_surface_offset -= weapon.ui_ymod;
     };
 
@@ -1543,13 +1564,16 @@ function ComplexSet(_unit) constructor {
 
         draw_cloaks();
 
+        pattern_counts = [array_length(right_arm_data),array_length(left_arm_data)];
+        pattern_indices[0] = weapon_pattern_index(draw_unit,"right_arm",draw_unit.weapon_one(),pattern_counts[0],variation_map.right_weapon);
+        pattern_indices[1] = weapon_pattern_index(draw_unit,"left_arm",draw_unit.weapon_two(),pattern_counts[1],variation_map.left_weapon);
         if (array_length(left_arm_data)) {
-            weapon_left = variable_clone(left_arm_data[variation_map.left_weapon % array_length(left_arm_data)]);
+            weapon_left = variable_clone(left_arm_data[pattern_indices[1]]);
         } else {
             weapon_left = {};
         }
         if (array_length(right_arm_data)) {
-            weapon_right = variable_clone(right_arm_data[variation_map.right_weapon % array_length(right_arm_data)]);
+            weapon_right = variable_clone(right_arm_data[pattern_indices[0]]);
         } else {
             weapon_right = {};
         }
@@ -1730,6 +1754,7 @@ function ComplexSet(_unit) constructor {
             }
         }
         purity_seals_and_hangings();
+        if (weapon_right.ui_twoh) pattern_counts[1] = 0;
         draw_weapon_and_hands(_texture_draws);
 
         shader_reset();

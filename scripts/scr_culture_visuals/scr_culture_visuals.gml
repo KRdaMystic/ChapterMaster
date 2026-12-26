@@ -3905,9 +3905,12 @@ global.weapon_visual_data = {
             },
         },
         variants: [
-            {
-                sprite: spr_weapon_omnissian_axe,
-            },
+            // Frames are separate patterns. Both hands use the same artwork, mirrored at draw time.
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:0, grip_shift:-4, ui_ymod:-55}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:1, grip_shift:-15, ui_ymod:-55}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:2, grip_shift:-15, ui_ymod:-55}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:3, grip_shift:-14, ui_ymod:-55}},
+            {sprite: spr_weapon_omnissian_axe, weapon_data: {pattern_frame:4, grip_shift:-14, ui_ymod:-55}},
         ],
     },
     "Deathwatch Sniper Rifle": {

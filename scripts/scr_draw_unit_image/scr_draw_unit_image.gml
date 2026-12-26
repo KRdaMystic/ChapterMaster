@@ -508,6 +508,13 @@ function scr_draw_unit_image(_background = false) {
     shader_reset();
 
     // Clean up owned sprites (weapon duplicates, generated surfaces) but NOT original asset sprites
+    // Copy only display numbers before releasing the temporary renderer.
+    var _patterns = [];
+    if (struct_exists(complex_set,"pattern_counts")) {
+        for (var i = 0; i < 2; i++) {
+            array_push(_patterns,{count:complex_set.pattern_counts[i], selected:complex_set.pattern_indices[i]});
+        }
+    }
     if (is_struct(complex_set) && struct_exists(complex_set, "destroy_images")) {
         complex_set.destroy_images();
     }
@@ -541,5 +548,7 @@ function scr_draw_unit_image(_background = false) {
     var _complete_sprite = sprite_create_from_surface(unit_surface, UNIT_IMAGE_CROP_X, UNIT_IMAGE_CROP_Y, UNIT_IMAGE_CROP_W, UNIT_IMAGE_CROP_H, true, false, 0, 0);
     surface_clear_and_free(unit_surface);
 
-    return new UnitImage(_complete_sprite);
+    var _portrait = new UnitImage(_complete_sprite);
+    _portrait.weapon_patterns = _patterns;
+    return _portrait;
 }
