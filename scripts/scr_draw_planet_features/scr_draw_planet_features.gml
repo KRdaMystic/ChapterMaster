@@ -159,6 +159,12 @@ function FeatureSelected(_feature, _system, _planet) constructor {
             case eP_FEATURES.MONASTERY:
                 fortress_panel(self, xx, yy, area_width);
                 break;
+            case eP_FEATURES.CAPILLARY_TOWERS:
+            case eP_FEATURES.RECLAMATION_POOLS:
+                title = feature.f_type == eP_FEATURES.CAPILLARY_TOWERS ? "Capillary Towers" : "Reclamation Pools";
+                generic = true;
+                body = "Defeat the surface swarm to launch Poison the Capillaries. Send an Apothecary to help destroy the feeding network.";
+                break;
             case eP_FEATURES.SYNAPSE_NEST:
                 title = feature.planet_display;
                 generic = true;

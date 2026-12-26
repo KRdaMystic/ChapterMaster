@@ -45,6 +45,11 @@ function PlanetFeature(_feature_type, _other_data = {}) constructor {
     };
 
     switch (f_type) {
+        case eP_FEATURES.CAPILLARY_TOWERS:
+        case eP_FEATURES.RECLAMATION_POOLS:
+            player_hidden = 0;
+            planet_display = f_type == eP_FEATURES.CAPILLARY_TOWERS ? "Capillary Towers" : "Reclamation Pools";
+            break;
         case eP_FEATURES.SYNAPSE_NEST:
             player_hidden = 0;
             planet_display = "Synapse Nest";
@@ -971,8 +976,8 @@ function strike_commander(_site) {
     var _name = "";
     var _zone = 5;
     var _primary = false;
-    if (_site.f_type == eP_FEATURES.SYNAPSE_NEST) {
-        _rank = "Hive Tyrant";
+    if (_site.f_type == eP_FEATURES.SYNAPSE_NEST || _site.f_type == eP_FEATURES.CAPILLARY_TOWERS || _site.f_type == eP_FEATURES.RECLAMATION_POOLS) {
+        _rank = _site.f_type == eP_FEATURES.SYNAPSE_NEST ? "Hive Tyrant" : "Tyranid Prime";
         var _brood = ["Rift","Bone","Void","Night","Star","Ash","Blood","Storm"];
         var _epithet = ["reaver","render","maw","stalker","eater","claw","fang","scourge"];
         _name = _brood[irandom(7)] + _epithet[irandom(7)];
@@ -1031,7 +1036,11 @@ function strike_command_site(_star,_p,_enemy) {
     if (_enemy == eFACTION.TYRANIDS) {
         var _cult = strike_feature(_star,_p,eP_FEATURES.GENE_STEALER_CULT);
         if (is_struct(_cult)) return _cult;
-        return strike_feature(_star,_p,eP_FEATURES.SYNAPSE_NEST);
+        var _nest = strike_feature(_star,_p,eP_FEATURES.SYNAPSE_NEST);
+        if (is_struct(_nest)) return _nest;
+        var _tower = strike_feature(_star,_p,eP_FEATURES.CAPILLARY_TOWERS);
+        if (is_struct(_tower)) return _tower;
+        return strike_feature(_star,_p,eP_FEATURES.RECLAMATION_POOLS);
     }
     if (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS) {
         var _gate = strike_feature(_star,_p,eP_FEATURES.CHAOS_GATE);
@@ -1162,12 +1171,15 @@ function strike_host_army(_strength) {
 function strike_mark(_star, _p, _enemy, _fleet = noone) {
     if (_enemy == eFACTION.CHAOS) strike_disrupt(_star,_p);
     var _feat = strike_command_site(_star,_p,_enemy);
-    if (_enemy == eFACTION.TYRANIDS && !is_struct(_feat)) {
+    if (_enemy == eFACTION.TYRANIDS) {
         if (_star.p_tyranids[_p] > 0 || _star.p_type[_p] == "Dead") return false;
-        if (_star.p_owner[_p] != eFACTION.TYRANIDS && _star.p_influence[_p][eFACTION.TYRANIDS] < 25
-            && !planet_feature_bool(_star.p_feature[_p],eP_FEATURES.CAPILLARY_TOWERS)
-            && !planet_feature_bool(_star.p_feature[_p],eP_FEATURES.RECLAMATION_POOLS)) return false;
-        _feat = _star.get_planet_data(_p).add_feature(eP_FEATURES.SYNAPSE_NEST);
+        if (!is_struct(_feat)) {
+            if (_star.p_owner[_p] != eFACTION.TYRANIDS && _star.p_influence[_p][eFACTION.TYRANIDS] < 25) return false;
+            _feat = _star.get_planet_data(_p).add_feature(eP_FEATURES.SYNAPSE_NEST);
+        }
+        // Older saves used the hidden default feature constructor for these sites.
+        if (_feat.f_type == eP_FEATURES.CAPILLARY_TOWERS) _feat.planet_display = "Capillary Towers";
+        if (_feat.f_type == eP_FEATURES.RECLAMATION_POOLS) _feat.planet_display = "Reclamation Pools";
     }
     if (_enemy == eFACTION.CHAOS || _enemy == eFACTION.HERETICS) {
         if (_star.p_traitors[_p]+_star.p_chaos[_p]+_star.p_demons[_p] > 0) return false;
@@ -1196,7 +1208,6 @@ function strike_mark(_star, _p, _enemy, _fleet = noone) {
     if (!is_struct(_feat)) return false;
     if (_enemy == eFACTION.NECRONS && _star.p_necrons[_p] >= 3) return false;
     if (_enemy == eFACTION.ORK && _star.p_orks[_p] > 0) return false;
-    if (_enemy == eFACTION.TYRANIDS && _star.p_tyranids[_p] > 0) return false;
     if (struct_exists(_feat,"strike_due") && _feat.strike_due >= 0) return true;
     // The last surface defenders retreat underground until the strike is resolved.
     if (_enemy == eFACTION.NECRONS) {
@@ -1282,13 +1293,20 @@ function strike_create(_star, _p, _feat) {
     if (_feat.f_type == eP_FEATURES.TAU_COMMAND_POST) _kind = 4;
     if (_feat.f_type == eP_FEATURES.SYNAPSE_NEST) _kind = 5;
     if (_feat.f_type == eP_FEATURES.RELIC_VAULT) _kind = 6;
+    if (_feat.f_type == eP_FEATURES.CAPILLARY_TOWERS || _feat.f_type == eP_FEATURES.RECLAMATION_POOLS) _kind = 7;
     var _op = {star:_star,p:_p,feat:_feat,kind:_kind,round:1,active:0,page:0,teams:[],started:false,
         scene:"",opening:"",approach:"",scouted:false,screen:false,cover_hit:false,duel:"",deed:"",late_deed:false,loss:"",delegated:false,
         finished:false,won:false,brief:"",intel:false,charges:0,log:"Select one or two squads.",auto_run:_feat.strike_command != "" && _feat.strike_policy > 0,
         links:[[1,2],[0,3],[0,4],[1,4,5],[2,3,5],[3,4]], guards:[0,3,2,5,3,5]};
     _op.commander = strike_commander(_feat);
     _op.extraction = _kind == 4 || _kind == 6;
-    if (_kind == 5) {
+    if (_kind == 7) {
+        _op.title = "Poison the Capillaries";
+        _op.brief = "Poison both feeders. Clear the Heart and deliver two doses there. An Apothecary delivers both in one action.";
+        _op.zones = ["Landing","Ribs","Gully","West feeder","East feeder","Heart"];
+        _op.poisoned = array_create(6,false);
+        _op.guards = [0,2,2,3,3,6];
+    } else if (_kind == 5) {
         _op.title = "Tyranid Synapse Hunt";
         _op.brief = "Sever either node to expose the Hive Tyrant. Sever both to scatter its guard. Kill the Tyrant in the Spire.";
         _op.zones = ["Landing","Tendrils","Gullet","West node","East node","Spire"];
@@ -1374,7 +1392,8 @@ function strike_opening(_op) {
         "The floor shifted beneath their boots. Thousands of metal fingers were tapping against the underside of the stone.",
         "The last transmission from the Uplink was a list of Imperial officers. One of them had signed the landing orders.",
         "The gaunts all turned at once. Somewhere beyond the spore haze, a single mind had caught their scent.",
-        "A fragment of the Chapter's funeral hymn came over the vox. The signal was coming from inside the sealed Vault."
+        "A fragment of the Chapter's funeral hymn came over the vox. The signal was coming from inside the sealed Vault.",
+        "With every pulse of the tower, the pools fell another handspan. A white helmet surfaced in the slurry, still transmitting a distress call."
     ];
     _op.opening = _arrival[_op.kind] + " " + _lead + " called a halt.";
     if (array_length(_op.teams) == 2) {
@@ -1507,6 +1526,7 @@ function strike_opponent(_op) {
         case 2: _ranks = [["Traitor Militia Champion",false], ["Bloodletter",false], ["Possessed Marine",false], ["Chaos Terminator",false], ["Chaos Sorcerer",true], ["Daemon Prince",true]]; break;
         case 3: _ranks = [["Necron Warrior",false], ["Immortal",false], ["Deathmark",false], ["Lychguard",false], ["Skorpekh Destroyer",false], ["Overlord",false]]; break;
         case 4: _ranks = [["Fire Warrior",false], ["Pathfinder",false], ["Stealth Shas'ui",false], ["Crisis Shas'vre",false], ["Broadside Shas'vre",false], ["Coldstar Commander",false]]; break;
+        case 7:
         case 5: _ranks = [["Tyranid Warrior",false], ["Tyranid Prime",false], ["Broodlord",true], ["Zoanthrope",true], ["Carnifex",false], ["Hive Tyrant",true]]; break;
         case 6: _ranks = [["Cult Enforcer",false], ["Renegade Ogryn",false], ["Dark Apostle",false], ["Warp Witch",true], ["Obliterator",false], ["Chaos Lord",false]]; break;
     }
@@ -1645,7 +1665,7 @@ function strike_melee_choice(_op,_t,_fighter,_task) {
 
 function strike_encounter(_op,_t) {
     _op.enemy = strike_opponent(_op);
-    var _tasks = ["marked the brood chamber","cleared a path to the command bunker","set the first charge beneath the arch","traced the lock circuits","found the cipher terminal","marked the Tyrant's exposed flank","located the Chapter seal"];
+    var _tasks = ["marked the brood chamber","cleared a path to the command bunker","set the first charge beneath the arch","traced the lock circuits","found the cipher terminal","marked the Tyrant's exposed flank","located the Chapter seal","marked the beating heart of the tower"];
     var _fighter = strike_actor(_t);
     var _u = _fighter.unit;
     _op.encounter = strike_melee_choice(_op,_t,_fighter,_tasks[_op.kind]);
@@ -1730,7 +1750,7 @@ function strike_record_deed(_op,_t) {
     var _acts = ["found a trail of wet footprints leading into the nest.","ignited the fuel dump. One by one the guns above them fell silent.",
         "ran the detonator cable across the shrine floor.","cut the relay. The dead stopped rising.",
         "tore the cipher free as the drones turned for the landing zone.","severed the node. The swarm stumbled out of step.",
-        "knelt at the shrine and spoke the words of consecration."];
+        "knelt at the shrine and spoke the words of consecration.","emptied the first vial into the feeder. Black veins spread up the trunk."];
     if (_op.kind == 6 && _op.intel) _op.deed = _name + " lifted " + _op.feat.relic_name + " from its broken reliquary.";
     else _op.deed = _name + " " + _acts[_op.kind];
 }
@@ -1751,7 +1771,8 @@ function strike_chronicle(_op) {
             "The last lock turned. For the first time since the descent, the stone was still.",
             "The cipher reached the lander. The names on the list were already on their way to the Chapter.",
             "The Tyrant fell. Released from its will, the gaunts scattered into the haze.",
-            "As the relic crossed the landing ramp, the brothers took up the hymn where the transmission had ended."];
+            "As the relic crossed the landing ramp, the brothers took up the hymn where the transmission had ended.",
+            "The last pulse ran backwards. The tower buckled, and the pools hardened to black glass around the silent helmet."];
         _story += " " + _ends[_op.kind];
     } else if (!array_length(_op.teams)) _story = "The window closed before a squad deployed. The enemy regrouped.";
     else if (_op.round > 6) _story += " The sixth round passed. The enemy had bought enough time to regroup.";
@@ -1788,7 +1809,7 @@ function strike_action(_op,_t,_act,_to) {
     var _at = _t.cell;
     var _near = array_contains(_op.links[_at],_to);
     if (_act == "Move") {
-        if (!_near || _op.guards[_at] > 0 || ((_op.kind == 0 || _op.kind == 3 || _op.kind == 5) && _to == 5 && !_op.intel)) return false;
+        if (!_near || _op.guards[_at] > 0 || ((_op.kind == 0 || _op.kind == 3 || _op.kind == 5 || _op.kind == 7) && _to == 5 && !_op.intel)) return false;
         _t.cell = _to;
         if (_to == 5 && _op.duel == "" && (_op.started || _op.delegated)) {
             strike_encounter(_op,_t);
@@ -1810,7 +1831,17 @@ function strike_action(_op,_t,_act,_to) {
         if (_to == 5 && (_op.kind < 2 || _op.kind == 5) && !_op.guards[5]) _op.won = true;
     } else if (_act == "Use") {
         if (_op.guards[_at] > 0) return false;
-        if (_op.kind == 5 && (_at == 3 || _at == 4) && !_op.severed[_at]) {
+        if (_op.kind == 7) {
+            if ((_at == 3 || _at == 4) && !_op.poisoned[_at]) {
+                _op.poisoned[_at] = true;
+                _op.intel = _op.poisoned[3] && _op.poisoned[4];
+                _op.log = _op.intel ? "Both feeders poisoned. The Heart is exposed." : "One feeder poisoned. Cross to the other feeder.";
+            } else if (_at == 5 && _op.intel) {
+                _op.charges = min(2,_op.charges + (_t.medic ? 2 : 1));
+                _op.won = _op.charges == 2;
+                _op.log = _op.won ? "The tower collapses." : "One dose delivered. Deliver the final dose.";
+            } else return false;
+        } else if (_op.kind == 5 && (_at == 3 || _at == 4) && !_op.severed[_at]) {
             _op.severed[_at] = true;
             _op.intel = true;
             _op.guards[5] = max(1,_op.guards[5]-4);
@@ -1919,6 +1950,15 @@ function strike_delegate(_op) {
                 var _at = _t.cell;
                 if (_op.guards[_at] > 0) strike_action(_op,_t,"Fire",_at);
                 else if (strike_action(_op,_t,"Use",_at)) continue;
+                else if (_op.kind == 7) {
+                    // Split on insertion. Either team can cross over if its partner falls behind.
+                    var _step = 5;
+                    if (_at == 0) _step = i == 0 ? 2 : 1;
+                    else if (_at == 1) _step = 3;
+                    else if (_at == 2) _step = 4;
+                    else if (!_op.intel) _step = _at == 4 ? 3 : 4;
+                    if (!strike_action(_op,_t,"Move",_step)) break;
+                }
                 else if (_op.kind == 5) {
                     var _dest = 5;
                     if (_at == 0) _dest = (i == 1 ? 1 : 2);
@@ -2017,7 +2057,13 @@ function strike_settle(_op) {
     _c.kills += array_length(_dead);
     if (_op.won) {
         _c.status = _c.rank == "Herald" ? "Banished" : "Slain";
-        if (_op.kind == 5) {
+        if (_op.kind == 7) {
+            _c.status = "Routed";
+            delete_features(_s.p_feature[_p],eP_FEATURES.CAPILLARY_TOWERS);
+            delete_features(_s.p_feature[_p],eP_FEATURES.RECLAMATION_POOLS);
+            _s.p_influence[_p][eFACTION.TYRANIDS] = 0;
+            if (_feat.strike_purge) detachment_cleanse(_s,eFACTION.TYRANIDS);
+        } else if (_op.kind == 5) {
             delete_features(_s.p_feature[_p],eP_FEATURES.SYNAPSE_NEST);
             _s.p_influence[_p][eFACTION.TYRANIDS] = 0;
             if (_feat.strike_purge) detachment_cleanse(_s,eFACTION.TYRANIDS);
@@ -2052,7 +2098,7 @@ function strike_settle(_op) {
     } else {
         _c.status = "Escaped";
         _c.escapes++;
-        if (_op.kind == 5) _s.p_tyranids[_p] = max(2,_s.p_tyranids[_p]);
+        if (_op.kind == 5 || _op.kind == 7) _s.p_tyranids[_p] = max(2,_s.p_tyranids[_p]);
         if (_op.kind == 6) _s.p_traitors[_p] = max(1,_s.p_traitors[_p]);
         if (_op.kind == 4) _s.p_tau[_p] = max(1,_s.p_tau[_p]);
         if (_op.kind == 3) _s.p_necrons[_p] = max(3,_s.p_necrons[_p]);
@@ -2068,6 +2114,7 @@ function strike_settle(_op) {
     if (_op.won) {
         _outcome = " | Objective destroyed";
         if (_op.kind == 3) _outcome = " | Tomb sealed";
+        if (_op.kind == 7) _outcome = " | Capillary network poisoned, local Tyranid influence cleared";
         if (_op.kind == 5) _outcome = " | Hive Tyrant slain, synapse broken";
         if (_op.kind == 6) _outcome = " | Recovered " + _op.recovered;
         if (_op.kind == 4) _outcome = " | Cipher extracted, local Tau influence cleared";
@@ -2090,7 +2137,7 @@ function strike_collect() {
                 if (!struct_exists(_feat,"strike_due") || _feat.strike_due < 0 || _feat.strike_due > obj_controller.turn) continue;
                 if (p_type[p] == "Dead" || (_feat.f_type == eP_FEATURES.TAU_COMMAND_POST && p_tau[p] > 0)
                     || (_feat.f_type == eP_FEATURES.NECRON_TOMB && (_feat.sealed || !_feat.awake)) || (array_contains([eP_FEATURES.CHAOS_GATE,eP_FEATURES.RELIC_VAULT],_feat.f_type) && p_chaos[p]+p_traitors[p]+p_demons[p] > 0)
-                    || (array_contains([eP_FEATURES.GENE_STEALER_CULT,eP_FEATURES.SYNAPSE_NEST],_feat.f_type) && p_tyranids[p] > 0)
+                    || (array_contains([eP_FEATURES.GENE_STEALER_CULT,eP_FEATURES.SYNAPSE_NEST,eP_FEATURES.CAPILLARY_TOWERS,eP_FEATURES.RECLAMATION_POOLS],_feat.f_type) && p_tyranids[p] > 0)
                     || (array_contains([eP_FEATURES.ORKSTRONGHOLD,eP_FEATURES.ORKWARBOSS],_feat.f_type) && p_orks[p] > 0)) {
                     _feat.strike_due = -1;
                     continue;
@@ -2201,7 +2248,7 @@ function strike_draw(_op) {
     }
     if (!_op.finished) field_text(88,736,_op.log,1410,_gold,1.1);
     if (_op.finished) {
-        var _success = ["CULT BROKEN","COMMANDER SLAIN","GATE DESTROYED","TOMB SEALED","CIPHER EXTRACTED","HIVE TYRANT SLAIN","RELIC RECOVERED"];
+        var _success = ["CULT BROKEN","COMMANDER SLAIN","GATE DESTROYED","TOMB SEALED","CIPHER EXTRACTED","HIVE TYRANT SLAIN","RELIC RECOVERED","CAPILLARIES POISONED"];
         field_text(88,251,_op.won ? _success[_op.kind] : "ENEMY REGROUPING",1400,_op.won ? _green : _red,1.7);
         strike_passage(_op.account,317,277);
         strike_passage(_op.log,615,122);
@@ -2298,7 +2345,12 @@ function strike_draw(_op) {
         }
     }
     var _relic_action = "Retrieve relic";
-    if (_op.kind == 5) {
+    var _dose = "Poison feeder";
+    if (_op.kind == 7) {
+        _hint = "West " + (_op.poisoned[3] ? "poisoned" : "active") + "   /   East " + (_op.poisoned[4] ? "poisoned" : "active");
+        _hint += _op.intel ? "   /   Heart exposed. Doses " + string(_op.charges) + "/2. An Apothecary delivers both." : "   /   Clear and poison both feeders before entering the Heart.";
+        if (_unit.cell == 5) _dose = "Dose Heart " + string(_op.charges) + "/2";
+    } else if (_op.kind == 5) {
         _hint = "West node: " + (_op.severed[3] ? "severed" : "active") + "  |  East node: " + (_op.severed[4] ? "severed" : "active")
             + (_op.intel ? "  |  Spire exposed" : "  |  Spire gains one guard each round until a node falls.");
     } else if (_op.kind == 6) {
@@ -2308,7 +2360,7 @@ function strike_draw(_op) {
         _hint += _op.blessed ? " Shrine consecrated." : " A Chaplain or Librarian protects the bearer squad from corruption.";
     }
     field_text(88,686,_hint,1400,c_white);
-    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3", _op.intel ? "Seal locks  " + string(_op.charges) + "/2" : "Disable relay",_cipher_action,"Sever node",_relic_action];
+    var _use = ["Search for trail","Sabotage fuel dump","Arm charges  " + string(_op.charges)+"/3", _op.intel ? "Seal locks  " + string(_op.charges) + "/2" : "Disable relay",_cipher_action,"Sever node",_relic_action,_dose];
     if (_op.extraction && is_struct(_op.carrier)) {
         field_text(94,804,"Return to Landing",310,_green);
     } else if (strike_button(88,795,310,_use[_op.kind],true) && !strike_action(_op,_unit,"Use",_unit.cell)) _op.log = "Clear the required zone and spend one AP there.";

@@ -1195,6 +1195,8 @@ function detachment_cleanse(_star, _enemy) {
         if (_chaos && (strike_support(_star,p,_enemy) || planet_feature_bool(_star.p_feature[p],eP_FEATURES.RELIC_VAULT))) return false;
         if (_enemy == eFACTION.TYRANIDS && planet_feature_bool(_star.p_feature[p],eP_FEATURES.SYNAPSE_NEST)) return false;
         if (_enemy == eFACTION.TYRANIDS) {
+            if (_star.p_type[p] != "Dead" && (planet_feature_bool(_star.p_feature[p],eP_FEATURES.CAPILLARY_TOWERS)
+                || planet_feature_bool(_star.p_feature[p],eP_FEATURES.RECLAMATION_POOLS))) return false;
             var _cult = strike_feature(_star,p,eP_FEATURES.GENE_STEALER_CULT);
             if (is_struct(_cult) && struct_exists(_cult,"strike_due") && _cult.strike_due >= 0) return false;
         }
